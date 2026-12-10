@@ -5,7 +5,16 @@ import { save, open } from "@tauri-apps/plugin-dialog";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import i18n from "./i18n";
-import type { LocalizedMessage, TunnelConfig, TunnelInfo, TunnelState } from "./types";
+import type {
+  JumpHost,
+  JumpHostInput,
+  JumpHostSaveResult,
+  LocalizedMessage,
+  TunnelConfig,
+  TunnelInfo,
+  TunnelJumpLink,
+  TunnelState,
+} from "./types";
 
 // ─── Queries ─────────────────────────────────────────────────────────────────
 
@@ -32,14 +41,32 @@ export const addTunnel = (
   group?: string | null,
   environment?: string | null,
   labels?: string[],
+  jump?: TunnelJumpLink,
 ): Promise<TunnelConfig> =>
-  invoke("add_tunnel", { rawCommand, name, group, environment, labels });
+  invoke("add_tunnel", { rawCommand, name, group, environment, labels, jump });
 
 export const updateTunnel = (config: TunnelConfig): Promise<void> =>
   invoke("update_tunnel", { config });
 
 export const deleteTunnel = (id: string): Promise<void> =>
   invoke("delete_tunnel", { id });
+
+// ─── Jump host library ───────────────────────────────────────────────────────
+
+export const listJumpHosts = (): Promise<JumpHost[]> =>
+  invoke("list_jump_hosts");
+
+export const addJumpHost = (
+  input: JumpHostInput,
+): Promise<JumpHostSaveResult> => invoke("add_jump_host", { input });
+
+export const updateJumpHost = (
+  id: string,
+  input: JumpHostInput,
+): Promise<JumpHostSaveResult> => invoke("update_jump_host", { id, input });
+
+export const deleteJumpHost = (id: string): Promise<void> =>
+  invoke("delete_jump_host", { id });
 
 // ─── Connection ───────────────────────────────────────────────────────────────
 
@@ -99,6 +126,8 @@ export interface ImportSummary {
   skipped: number;
   skipped_names: string[];
   warnings: LocalizedMessage[];
+  jump_hosts_imported: number;
+  jump_hosts_skipped: number;
 }
 
 export const exportTunnels = (path: string): Promise<number> =>

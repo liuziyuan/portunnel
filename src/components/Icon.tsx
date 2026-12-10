@@ -10,6 +10,8 @@ export type IconName =
   | "search"
   | "chevron-down"
   | "chevron-right"
+  | "chevron-left"
+  | "jump-host"
   | "tag"
   | "cards"
   | "list"
@@ -51,6 +53,16 @@ const PATHS: Record<IconName, React.ReactNode> = {
   ),
   "chevron-down": <path d="m4 6 4 4 4-4" />,
   "chevron-right": <path d="m6 4 4 4-4 4" />,
+  "chevron-left": <path d="m10 4-4 4 4 4" />,
+  "jump-host": (
+    <>
+      <rect x="2" y="2" width="12" height="5" rx="1" />
+      <rect x="2" y="9" width="12" height="5" rx="1" />
+      <circle cx="4.5" cy="4.5" r="0.8" fill="currentColor" stroke="none" />
+      <circle cx="4.5" cy="11.5" r="0.8" fill="currentColor" stroke="none" />
+      <path d="M7.5 4.5h4M7.5 11.5h4" />
+    </>
+  ),
   tag: (
     <>
       <path d="M2 2h5.2L14 8.8 8.8 14 2 7.2Z" />

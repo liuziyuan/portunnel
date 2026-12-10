@@ -8,9 +8,11 @@
 
 export const THEME_KEY = "portunnel.theme";
 export const VIEW_KEY = "portunnel.view";
+export const SIDEBAR_KEY = "portunnel.sidebar";
 
 export type ThemeChoice = "system" | "light" | "dark";
 export type ViewChoice = "cards" | "list";
+export type SidebarChoice = "expanded" | "collapsed";
 
 export function readTheme(): ThemeChoice {
   try {
@@ -54,6 +56,25 @@ export function readView(): ViewChoice {
 export function writeView(choice: ViewChoice): void {
   try {
     window.localStorage.setItem(VIEW_KEY, choice);
+  } catch {
+    // ignore: session-only preference
+  }
+}
+
+/** Sidebar collapse state; defaults to expanded when storage is unavailable. */
+export function readSidebar(): SidebarChoice {
+  try {
+    return window.localStorage.getItem(SIDEBAR_KEY) === "collapsed"
+      ? "collapsed"
+      : "expanded";
+  } catch {
+    return "expanded";
+  }
+}
+
+export function writeSidebar(choice: SidebarChoice): void {
+  try {
+    window.localStorage.setItem(SIDEBAR_KEY, choice);
   } catch {
     // ignore: session-only preference
   }

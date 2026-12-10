@@ -241,11 +241,112 @@
 }
 
 /* ── App shell ────────────────────────────────────────────────────────── */
+.app-shell {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.app-shell__body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+}
+
+.app-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .app-main {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 14px 24px 24px;
+}
+
+/* ── Business sidebar ─────────────────────────────────────────────────── */
+.business-sidebar {
+  flex: 0 0 184px;
+  width: 184px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 8px;
+  box-sizing: border-box;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+
+.business-sidebar--collapsed {
+  flex-basis: 56px;
+  width: 56px;
+  align-items: center;
+}
+
+.business-sidebar__items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.business-sidebar__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.business-sidebar__item:hover {
+  background: var(--surface-3);
+  color: var(--fg);
+}
+
+.business-sidebar__item[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.business-sidebar--collapsed .business-sidebar__item {
+  justify-content: center;
+  padding: 0;
+}
+
+.business-sidebar__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.business-sidebar__foot {
+  margin-top: auto;
+  width: 100%;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.business-sidebar--collapsed .business-sidebar__foot {
+  justify-content: center;
 }
 
 .toolbar {
@@ -1035,22 +1136,368 @@
   line-height: 1.6;
 }
 
-/* ── Responsive column visibility (R3.4) ──────────────────────────────── */
-@media (max-width: 980px) {
-  .col-jump {
-    display: none;
-  }
+/* ── Business pages (jump hosts) ──────────────────────────────────────── */
+.business-page {
+  margin: -14px -24px 0;
+  min-height: calc(100% + 14px);
+  display: flex;
+  flex-direction: column;
 }
 
-@media (max-width: 760px) {
-  .col-target {
-    display: none;
-  }
+.business-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 24px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
 }
 
-@media (max-width: 640px) {
+.business-head__text {
+  min-width: 0;
+}
+
+.business-head__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.business-head__desc {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.business-body {
+  padding: 16px 24px 40px;
+  min-width: 0;
+}
+
+.jump-host-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.jump-host-table th {
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+
+.jump-host-table td {
+  padding: 9px 10px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--surface-3);
+}
+
+.jh-col-alias {
+  width: 120px;
+}
+
+.jh-col-identity {
+  width: 150px;
+}
+
+.jh-col-usage {
+  width: 64px;
+}
+
+.jh-col-actions {
+  width: 124px;
+}
+
+.jump-host-table__alias {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.jump-host-table__note {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+
+.jump-host-table__address {
+  font-size: 12px;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+
+.jump-host-table__identity {
+  display: block;
+  font-size: 12px;
+  color: var(--fg-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jump-host-table__usage {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: help;
+}
+
+.jump-host-table__usage--active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.jh-col-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.jh-col-actions .btn {
+  margin-left: 4px;
+}
+
+/* ── Jump host editor / delete dialog ─────────────────────────────────── */
+.jump-host-editor {
+  width: 640px;
+  max-width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
+.jump-host-editor__title {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.jump-host-editor__impact {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--warn);
+  line-height: 1.5;
+}
+
+.jump-host-editor__note {
+  min-height: 64px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.jump-host-editor__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.jump-host-delete {
+  width: 520px;
+  max-width: 100%;
+}
+
+.jump-host-delete__hint {
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.jump-host-delete__affected {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.jump-host-delete__affected-title {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.jump-host-delete__item {
+  padding: 3px 0;
+  font-size: 12px;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+
+.field-label {
+  display: block;
+  margin: 12px 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.field-error {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.field-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--faint);
+  line-height: 1.5;
+}
+
+.field-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.field-row__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.field-row__port {
+  width: 96px;
+  flex-shrink: 0;
+}
+
+.segmented {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+
+.segmented__btn {
+  padding: 6px 12px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.segmented__btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.jump-picker {
+  margin-top: 8px;
+}
+
+.jump-picker__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.jump-summary {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+
+/* Weak jump-host alias markers: must not compete with names/status/forwards. */
+.cell-name__via {
+  font-size: 11px;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tunnel-card__via {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.btn--danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-accent);
+}
+
+.btn--danger-text:not(:disabled) {
+  color: var(--danger);
+}
+
+/* ── Compact layout (B9.7). Never hides state/name/jump/forwards/labels. ── */
+@media (max-width: 1120px) {
+  .app-main {
+    padding: 12px 16px 20px;
+  }
+
+  .tunnel-table th,
+  .tunnel-table td {
+    padding: 7px 6px;
+  }
+
+  .col-state {
+    width: 26px;
+  }
+
   .col-labels {
-    display: none;
+    width: 96px;
+  }
+
+  .col-port {
+    width: 70px;
+  }
+
+  .col-target {
+    width: 90px;
+  }
+
+  .col-jump {
+    width: 104px;
+  }
+
+  .col-actions {
+    width: 104px;
+  }
+
+  .col-actions .btn--sm {
+    padding: 3px 7px;
+  }
+
+  .business-page {
+    margin: -12px -16px 0;
+    min-height: calc(100% + 12px);
+  }
+
+  .business-head {
+    padding: 12px 16px;
+  }
+
+  .business-body {
+    padding: 12px 16px 28px;
+  }
+
+  .settings-page {
+    margin: -12px -16px 0;
+    min-height: calc(100% + 12px);
+  }
+
+  .settings-head {
+    padding: 12px 16px;
   }
 }
 

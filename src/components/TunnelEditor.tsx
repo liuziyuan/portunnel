@@ -4,32 +4,45 @@ import { addTunnel, updateTunnel, parseCommand } from "../api";
 import {
   resolveHops,
   type ForwardSpec,
+  type JumpHost,
   type TunnelConfig,
   type TunnelInfo,
+  type TunnelJumpLink,
 } from "../types";
 import type { Notify } from "../App";
 import i18n, { renderMsg, toMessage } from "../i18n";
 import { normalizeLabels } from "../lib/labels";
+import { countJumpHostUsage } from "../lib/jumpHosts";
 import LabelEditor from "./LabelEditor";
+import JumpHostEditor from "./JumpHostEditor";
 import Overlay from "./Overlay";
 import {
   EMPTY_FORM_STATE,
   configToFormState,
   formToCommand,
+  formToJumpLink,
   isFormBlank,
+  matchJumpHostId,
+  selectedJumpHost,
+  selectJumpHost,
   stripHostBrackets,
+  switchJumpMode,
   validateFormState,
   type EditorFormState,
   type ForwardRow,
   type FormFieldError,
+  type JumpLinkMeta,
 } from "./tunnelEditorForm";
 
 interface Props {
   editTarget: TunnelInfo | null; // null = add mode
   tunnels: TunnelInfo[];
+  jumpHosts: JumpHost[];
   notify: Notify;
   onClose: () => void;
   onSaved: () => void;
+  /** Refresh the library after an inline add/edit of a jump host. */
+  onJumpHostsChanged: () => void;
 }
 
 const TAB_STORAGE_KEY = "sshmgmt.editor.tab";
@@ -65,7 +78,15 @@ function canEditInForm(cfg: TunnelConfig): boolean {
   return cfg.forwards.every((f) => f.kind === "local");
 }
 
-export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onSaved }: Props) {
+export default function TunnelEditor({
+  editTarget,
+  tunnels,
+  jumpHosts,
+  notify,
+  onClose,
+  onSaved,
+  onJumpHostsChanged,
+}: Props) {
   const { t } = useTranslation();
   const isEdit = editTarget !== null;
   // Editing an unsupported config must land on the command tab regardless
@@ -87,8 +108,12 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [formState, setFormState] = useState<EditorFormState>(() =>
-    isEdit ? configToFormState(editTarget.config) : EMPTY_FORM_STATE,
+    isEdit ? configToFormState(editTarget.config, jumpHosts) : EMPTY_FORM_STATE,
   );
+  // Nested jump host editor: rendered as a sibling overlay so this component
+  // (and every unsaved form field) stays mounted (B12 / D7).
+  const [jumpHostEditor, setJumpHostEditor] =
+    useState<{ mode: "add" } | { mode: "edit"; host: JumpHost } | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   // Inline explanation shown under the command box when a partially filled
   // form cannot be converted. Deliberately not a global banner: switching tabs
@@ -97,7 +122,8 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
   const [commandNote, setCommandNote] = useState("");
 
   // Per-render validation for red hints and the save button.
-  const formErrors = validateFormState(formState);
+  const formErrors = validateFormState(formState, jumpHosts);
+  const pickedHost = selectedJumpHost(formState, jumpHosts);
 
   // Token to drop stale parse responses when the user flips tabs quickly:
   // each switch bumps the counter, responses from older switches are ignored.
@@ -173,7 +199,27 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
             return;
           }
           pendingBackfillRef.current = null;
-          setFormState(configToFormState(cfg));
+          // Keep an existing library selection only when the parsed first hop
+          // still matches it exactly; otherwise fall back to manual so a tab
+          // switch never silently links or unlinks a tunnel.
+          const parsedState = configToFormState(cfg, jumpHosts);
+          const first = resolveHops(cfg)[0];
+          const matched =
+            first && matchJumpHostId(first.user, first.host, first.port, jumpHosts);
+          if (
+            formState.jumpMode === "library" &&
+            formState.jumpHostId &&
+            matched === formState.jumpHostId
+          ) {
+            setFormState({
+              ...parsedState,
+              jumpMode: "library",
+              jumpHostId: formState.jumpHostId,
+              identityMode: formState.identityMode,
+            });
+          } else {
+            setFormState(parsedState);
+          }
         })
         .catch((e) => {
           if (seq !== switchSeqRef.current) return;
@@ -181,7 +227,7 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
           notify("warn", i18n.t("editor.parseFailedKeepForm", { detail: renderMsg(toMessage(e)) }));
         });
     } else {
-      const r = formToCommand(formState);
+      const r = formToCommand(formState, jumpHosts);
       if (r.ok) {
         setRawCommand(r.command);
         setCommandNote("");
@@ -250,7 +296,12 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
   }, [rawCommand, activeTab]);
 
   // Shared save body; the command source differs per tab (see handleSave).
-  const saveCommand = async (cmd: string): Promise<void> => {
+  // `link` carries the jump-host link metadata; omitted on the add-command
+  // path, which the backend treats as explicit manual entry.
+  const saveCommand = async (
+    cmd: string,
+    link?: JumpLinkMeta,
+  ): Promise<void> => {
     setSaving(true);
     setSaveError("");
     const g = group.trim() || null;
@@ -268,9 +319,26 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
           group: g,
           environment: env,
           labels: normalizedLabels,
+          jump_host_id: link?.jump_host_id ?? null,
+          jump_host_manual: link?.jump_host_manual ?? true,
+          identity_override: link?.identity_override ?? false,
         });
       } else {
-        await addTunnel(cmd, name || undefined, g, env, normalizedLabels);
+        const wireLink: TunnelJumpLink | undefined = link
+          ? {
+              jump_host_id: link.jump_host_id,
+              manual: link.jump_host_manual,
+              identity_override: link.identity_override,
+            }
+          : undefined;
+        await addTunnel(
+          cmd,
+          name || undefined,
+          g,
+          env,
+          normalizedLabels,
+          wireLink,
+        );
       }
       onSaved();
       onClose();
@@ -283,21 +351,67 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
     }
   };
 
+  // Command-tab link retention: keep the existing library link only when the
+  // newly parsed first hop still matches it exactly; otherwise the explicit
+  // edit switches the tunnel to manual entry (C-5/§5.6.3).
+  const commandTabLink = async (): Promise<JumpLinkMeta | undefined> => {
+    if (!isEdit) return undefined;
+    const originalId = editTarget.config.jump_host_id;
+    const linked =
+      !!originalId &&
+      !editTarget.config.jump_host_manual &&
+      jumpHosts.some((h) => h.id === originalId);
+    if (!linked) return { jump_host_manual: true, identity_override: false };
+    const fresh = await parseCommand(rawCommand);
+    const first = resolveHops(fresh)[0];
+    const matched =
+      first && matchJumpHostId(first.user, first.host, first.port, jumpHosts);
+    if (matched && matched === originalId) {
+      return {
+        jump_host_id: originalId ?? undefined,
+        jump_host_manual: false,
+        identity_override: editTarget.config.identity_override ?? false,
+      };
+    }
+    return { jump_host_manual: true, identity_override: false };
+  };
+
   const handleSave = async (): Promise<void> => {
     if (activeTab === "form") {
       // Validation already disables the button; this early return is a
       // second guard so a broken command can never reach the backend.
-      const r = formToCommand(formState);
+      const r = formToCommand(formState, jumpHosts);
       if (!r.ok) return;
-      await saveCommand(r.command);
+      await saveCommand(r.command, formToJumpLink(formState, jumpHosts));
     } else {
       if (!rawCommand.trim()) return;
-      await saveCommand(rawCommand);
+      let link: JumpLinkMeta | undefined;
+      try {
+        link = await commandTabLink();
+      } catch (e) {
+        notify(
+          "error",
+          i18n.t("editor.saveFailed", { detail: renderMsg(toMessage(e)) }),
+        );
+        return;
+      }
+      await saveCommand(rawCommand, link);
     }
   };
 
+  const applySavedHostToForm = (host: JumpHost): void => {
+    updateForm({
+      jumpMode: "library",
+      jumpHostId: host.id,
+      jumpUser: host.user,
+      jumpHost: host.host,
+      jumpPort: String(host.port),
+    });
+  };
+
   return (
-    <Overlay onClose={onClose}>
+    <>
+      <Overlay onClose={onClose}>
       <div style={{
         width: 640, maxWidth: "100%", maxHeight: "90vh",
         // Vertical-only scroller: overflow-x hidden keeps long preview values
@@ -339,32 +453,107 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
 
         {activeTab === "form" && (
           <div>
-            <label style={labelStyle}>{t("editor.jumpUserLabel")}</label>
-            <input
-              value={formState.jumpUser}
-              onChange={(e) => updateForm({ jumpUser: e.target.value })}
-              placeholder={t("editor.jumpUserPlaceholder")}
-              style={inputStyle}
-            />
-            <ErrorHints errors={fieldErrors("jumpUser")} t={t} />
+            <label style={labelStyle}>{t("editor.jumpHostSection")}</label>
+            <div className="segmented">
+              <button
+                type="button"
+                className="segmented__btn"
+                aria-pressed={formState.jumpMode === "library"}
+                onClick={() => updateForm(switchJumpMode(formState, "library"))}
+              >
+                {t("editor.selectJumpHost")}
+              </button>
+              <button
+                type="button"
+                className="segmented__btn"
+                aria-pressed={formState.jumpMode === "manual"}
+                onClick={() => updateForm(switchJumpMode(formState, "manual"))}
+              >
+                {t("editor.manualMode")}
+              </button>
+            </div>
 
-            <label style={{ ...labelStyle, marginTop: 12 }}>{t("editor.jumpHostLabel")}</label>
-            <input
-              value={formState.jumpHost}
-              onChange={(e) => updateForm({ jumpHost: stripHostBrackets(e.target.value) })}
-              placeholder={t("editor.jumpHostPlaceholder")}
-              style={inputStyle}
-            />
-            <ErrorHints errors={fieldErrors("jumpHost")} t={t} />
+            {formState.jumpMode === "library" ? (
+              <div className="jump-picker">
+                <select
+                  className="input"
+                  value={formState.jumpHostId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    const host = jumpHosts.find((h) => h.id === id);
+                    updateForm(selectJumpHost(formState, host));
+                  }}
+                >
+                  <option value="">{t("editor.selectPlaceholder")}</option>
+                  {jumpHosts.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.alias} · {h.user}@{h.host}:{h.port}
+                    </option>
+                  ))}
+                </select>
+                <div className="jump-picker__actions">
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => setJumpHostEditor({ mode: "add" })}
+                  >
+                    {t("editor.newJumpHost")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    disabled={!pickedHost}
+                    onClick={() =>
+                      pickedHost &&
+                      setJumpHostEditor({ mode: "edit", host: pickedHost })
+                    }
+                  >
+                    {t("editor.editJumpHost")}
+                  </button>
+                </div>
+                <ErrorHints errors={fieldErrors("jumpHostId")} t={t} />
+                {pickedHost && (
+                  <div className="jump-summary">
+                    {t("editor.jumpHostSummary", {
+                      alias: pickedHost.alias,
+                      address: `${pickedHost.user}@${pickedHost.host}:${pickedHost.port}`,
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div>
+                <label style={labelStyle}>{t("editor.jumpUserLabel")}</label>
+                <input
+                  value={formState.jumpUser}
+                  onChange={(e) => updateForm({ jumpUser: e.target.value })}
+                  placeholder={t("editor.jumpUserPlaceholder")}
+                  style={inputStyle}
+                />
+                <ErrorHints errors={fieldErrors("jumpUser")} t={t} />
 
-            <label style={{ ...labelStyle, marginTop: 12 }}>{t("editor.jumpPortLabel")}</label>
-            <input
-              value={formState.jumpPort}
-              onChange={(e) => updateForm({ jumpPort: e.target.value })}
-              placeholder="22"
-              style={inputStyle}
-            />
-            <ErrorHints errors={fieldErrors("jumpPort")} t={t} />
+                <label style={{ ...labelStyle, marginTop: 12 }}>{t("editor.jumpHostLabel")}</label>
+                <input
+                  value={formState.jumpHost}
+                  onChange={(e) => updateForm({ jumpHost: stripHostBrackets(e.target.value) })}
+                  placeholder={t("editor.jumpHostPlaceholder")}
+                  style={inputStyle}
+                />
+                <ErrorHints errors={fieldErrors("jumpHost")} t={t} />
+
+                <label style={{ ...labelStyle, marginTop: 12 }}>{t("editor.jumpPortLabel")}</label>
+                <input
+                  value={formState.jumpPort}
+                  onChange={(e) => updateForm({ jumpPort: e.target.value })}
+                  placeholder="22"
+                  style={inputStyle}
+                />
+                <ErrorHints errors={fieldErrors("jumpPort")} t={t} />
+                <div style={{ color: "var(--faint)", fontSize: 12, marginTop: 6 }}>
+                  {t("editor.manualHint")}
+                </div>
+              </div>
+            )}
 
             <label style={{ ...labelStyle, marginTop: 12 }}>{t("editor.forwardsLabel")}</label>
             {formState.forwards.map((f, i) => (
@@ -427,14 +616,56 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
                     />
                     {t("editor.bindAllLabel")}
                   </label>
-                  <label style={labelStyle}>{t("editor.identityLabel")}</label>
-                  <input
-                    value={formState.identityFile}
-                    onChange={(e) => updateForm({ identityFile: e.target.value })}
-                    placeholder={t("editor.identityPlaceholder")}
-                    style={inputStyle}
-                  />
-                  <ErrorHints errors={fieldErrors("identityFile")} t={t} />
+                  {formState.jumpMode === "manual" ? (
+                    <>
+                      <label style={labelStyle}>{t("editor.identityLabel")}</label>
+                      <input
+                        value={formState.identityFile}
+                        onChange={(e) => updateForm({ identityFile: e.target.value })}
+                        placeholder={t("editor.identityPlaceholder")}
+                        style={inputStyle}
+                      />
+                      <ErrorHints errors={fieldErrors("identityFile")} t={t} />
+                    </>
+                  ) : (
+                    <>
+                      <label style={labelStyle}>{t("editor.identityLabel")}</label>
+                      <label style={radioRowStyle}>
+                        <input
+                          type="radio"
+                          name="identity-mode"
+                          checked={formState.identityMode === "inherit"}
+                          onChange={() => updateForm({ identityMode: "inherit" })}
+                        />
+                        {t("editor.identityInherit")}
+                      </label>
+                      <label style={radioRowStyle}>
+                        <input
+                          type="radio"
+                          name="identity-mode"
+                          checked={formState.identityMode === "override"}
+                          onChange={() => updateForm({ identityMode: "override" })}
+                        />
+                        {t("editor.identityOverride")}
+                      </label>
+                      {formState.identityMode === "override" && (
+                        <>
+                          <input
+                            value={formState.identityFile}
+                            onChange={(e) =>
+                              updateForm({ identityFile: e.target.value })
+                            }
+                            placeholder={t("editor.identityPlaceholder")}
+                            style={inputStyle}
+                          />
+                          <ErrorHints errors={fieldErrors("identityFile")} t={t} />
+                        </>
+                      )}
+                      <div style={{ color: "var(--faint)", fontSize: 12, marginTop: 6 }}>
+                        {t("editor.identityInheritHint")}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -529,6 +760,29 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
         </div>
       </div>
     </Overlay>
+
+      {/* Sibling overlay: the main form above stays mounted, so unsaved
+          content survives add/edit/cancel of the jump host (A12). */}
+      {jumpHostEditor && (
+        <JumpHostEditor
+          mode={jumpHostEditor.mode}
+          host={jumpHostEditor.mode === "edit" ? jumpHostEditor.host : undefined}
+          jumpHosts={jumpHosts}
+          usageCount={
+            jumpHostEditor.mode === "edit"
+              ? countJumpHostUsage(tunnels, jumpHostEditor.host.id)
+              : 0
+          }
+          notify={notify}
+          onClose={() => setJumpHostEditor(null)}
+          onSaved={(result) => {
+            setJumpHostEditor(null);
+            onJumpHostsChanged();
+            applySavedHostToForm(result.host);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -633,6 +887,11 @@ function ErrorHints({
 
 const labelStyle: React.CSSProperties = {
   display: "block", fontSize: 13, color: "var(--muted)", marginBottom: 4,
+};
+
+const radioRowStyle: React.CSSProperties = {
+  display: "flex", gap: 8, alignItems: "center", fontSize: 13,
+  color: "var(--muted)", marginBottom: 6,
 };
 
 const inputStyle: React.CSSProperties = {

@@ -8,6 +8,8 @@ interface Props {
   onImport: () => void;
   onOpenSettings: () => void;
   onAdd: () => void;
+  /** Label for the primary add action; follows the current business page. */
+  addLabel: string;
 }
 
 /** 54px app header: brand + more + settings + add (R2.1). */
@@ -16,6 +18,7 @@ export default function Header({
   onImport,
   onOpenSettings,
   onAdd,
+  addLabel,
 }: Props) {
   const { t } = useTranslation();
   return (
@@ -40,7 +43,7 @@ export default function Header({
 
         <button type="button" className="btn btn--primary" onClick={onAdd}>
           <Icon name="plus" size={17} />
-          {t("header.add")}
+          {addLabel}
         </button>
       </div>
     </header>

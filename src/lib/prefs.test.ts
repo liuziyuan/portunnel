@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  SIDEBAR_KEY,
   THEME_KEY,
   VIEW_KEY,
+  readSidebar,
   readTheme,
   readView,
+  writeSidebar,
   writeTheme,
   writeView,
 } from "./prefs";
@@ -73,5 +76,39 @@ describe("prefs", () => {
       [THEME_KEY, "light"],
       [VIEW_KEY, "list"],
     ]);
+  });
+
+  it("sidebar_defaults_to_expanded_when_storage_unavailable", () => {
+    delete g.window;
+    expect(readSidebar()).toBe("expanded");
+
+    stubStorage({
+      getItem: () => {
+        throw new Error("storage blocked");
+      },
+      setItem: () => {
+        throw new Error("storage blocked");
+      },
+    });
+    expect(readSidebar()).toBe("expanded");
+    expect(() => writeSidebar("collapsed")).not.toThrow();
+  });
+
+  it("reads_and_writes_sidebar_key", () => {
+    const writes: Array<[string, string]> = [];
+    stubStorage({ getItem: () => null, setItem: (k, v) => writes.push([k, v]) });
+    writeSidebar("collapsed");
+    expect(writes).toEqual([[SIDEBAR_KEY, "collapsed"]]);
+
+    stubStorage({ getItem: (key) => (key === SIDEBAR_KEY ? "collapsed" : null) });
+    expect(readSidebar()).toBe("collapsed");
+
+    stubStorage({ getItem: (key) => (key === SIDEBAR_KEY ? "expanded" : null) });
+    expect(readSidebar()).toBe("expanded");
+  });
+
+  it("ignores_unknown_sidebar_values", () => {
+    stubStorage({ getItem: () => "sideways" });
+    expect(readSidebar()).toBe("expanded");
   });
 });

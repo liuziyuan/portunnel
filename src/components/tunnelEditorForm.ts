@@ -2,7 +2,7 @@
 // validation, ssh command assembly and config back-fill.
 // No React dependency here; TunnelEditor.tsx wires these to inputs.
 
-import type { TunnelConfig } from "../types.ts";
+import type { JumpHost, TunnelConfig } from "../types.ts";
 
 // One forward row in the form. Ports are strings to keep controlled inputs
 // free of intermediate NaN states; validation converts to numbers.
@@ -12,13 +12,29 @@ export interface ForwardRow {
   remotePort: string;
 }
 
+/** Jump host source: linked library entry or inline manual entry. */
+export type JumpMode = "library" | "manual";
+/** Identity source for a linked tunnel: inherit the host default or override. */
+export type IdentityMode = "inherit" | "override";
+
 export interface EditorFormState {
+  jumpMode: JumpMode;
+  /** Selected library entry; "" = none. Ignored in manual mode. */
+  jumpHostId: string;
   jumpUser: string;
   jumpHost: string; // bare address; IPv6 without brackets
   jumpPort: string;
+  identityMode: IdentityMode;
+  identityFile: string; // empty = not used / inherit
   forwards: ForwardRow[];
   bindAll: boolean;
-  identityFile: string; // empty = not used
+}
+
+/** Link metadata sent to the backend alongside the parsed config. */
+export interface JumpLinkMeta {
+  jump_host_id?: string;
+  jump_host_manual: boolean;
+  identity_override: boolean;
 }
 
 // Field-located validation error so the UI can render per-field red hints.
@@ -37,12 +53,15 @@ export type FormToCommandResult =
   | { ok: false; errors: FormFieldError[] };
 
 export const EMPTY_FORM_STATE: EditorFormState = {
+  jumpMode: "manual",
+  jumpHostId: "",
   jumpUser: "",
   jumpHost: "",
   jumpPort: "22",
+  identityMode: "override",
+  identityFile: "",
   forwards: [{ localPort: "", remoteHost: "", remotePort: "" }],
   bindAll: false,
-  identityFile: "",
 };
 
 // Strip surrounding brackets so the form stores the bare IPv6 address;
@@ -69,49 +88,104 @@ function parsePort(raw: string): number | null {
 // saved command (review S1). Applies to all four free-text fields.
 const FORBIDDEN_QUOTE_BACKSLASH_RE = /['"\\]/;
 
-// Validation rules (baseline B3 + rulings on parser-backed bans):
-// - remote host must not contain ":" (parser splits -L spec on ":");
-// - jump host must not contain "@" (destination splits on last "@"),
-//   nor "[" or "]" (only bracketed-IPv6 input is normalized away on
-//   change; any remaining bracket is malformed, review G1);
-// - all four free-text fields (jump user/host, remote host, identity
-//   path) must not contain quotes or backslash (review S1 / ruling 3);
-// - identity path double quotes are part of that same ban.
-// Values are trimmed before checks; assembly trims the same way, so the
-// command is built from exactly the validated text.
-// Error codes are editor.validate.* keys; rule order is unchanged.
-export function validateFormState(s: EditorFormState): FormFieldError[] {
+/** The library entry selected by the form, if any. */
+export function selectedJumpHost(
+  s: EditorFormState,
+  hosts: readonly JumpHost[],
+): JumpHost | undefined {
+  if (s.jumpMode !== "library" || !s.jumpHostId) return undefined;
+  return hosts.find((h) => h.id === s.jumpHostId);
+}
+
+/**
+ * Library mode inherits by default. An "override" choice only means anything
+ * when a path is actually present; an empty path must fall back to inherit so
+ * the backend materializes the jump host's default identity (B4.2/B6.1).
+ */
+function libraryIdentityMode(s: EditorFormState): IdentityMode {
+  if (s.identityMode === "override" && s.identityFile.trim() === "") {
+    return "inherit";
+  }
+  return s.identityMode;
+}
+
+/** Switch between library and manual entry, keeping identity intent sane. */
+export function switchJumpMode(
+  s: EditorFormState,
+  mode: JumpMode,
+): EditorFormState {
+  if (mode === "manual") {
+    return { ...s, jumpMode: "manual", identityMode: "override" };
+  }
+  return { ...s, jumpMode: "library", identityMode: libraryIdentityMode(s) };
+}
+
+/** Select a library host (or clear the selection with `undefined`). */
+export function selectJumpHost(
+  s: EditorFormState,
+  host: JumpHost | undefined,
+): EditorFormState {
+  const next: EditorFormState = {
+    ...s,
+    jumpMode: "library",
+    jumpHostId: host?.id ?? "",
+  };
+  if (!host) return next;
+  return {
+    ...next,
+    jumpUser: host.user,
+    jumpHost: host.host,
+    jumpPort: String(host.port),
+    identityMode: libraryIdentityMode(s),
+  };
+}
+
+/**
+ * Validate the form. Library mode only requires an existing selected host —
+ * its snapshot fields are not user-editable. Manual mode keeps the legacy
+ * username/host/port rules.
+ */
+export function validateFormState(
+  s: EditorFormState,
+  hosts: readonly JumpHost[],
+): FormFieldError[] {
   const errors: FormFieldError[] = [];
 
-  const jumpUser = s.jumpUser.trim();
-  if (!jumpUser) {
-    errors.push({ field: "jumpUser", code: "editor.validate.usernameRequired" });
-  } else if (/\s/.test(jumpUser)) {
-    errors.push({ field: "jumpUser", code: "editor.validate.usernameNoSpaces" });
-  } else if (FORBIDDEN_QUOTE_BACKSLASH_RE.test(jumpUser)) {
-    errors.push({ field: "jumpUser", code: "editor.validate.usernameForbiddenChars" });
-  }
-
-  const jumpHost = s.jumpHost.trim();
-  if (!jumpHost) {
-    errors.push({ field: "jumpHost", code: "editor.validate.jumpHostRequired" });
+  if (s.jumpMode === "library") {
+    if (!selectedJumpHost(s, hosts)) {
+      errors.push({ field: "jumpHostId", code: "editor.jumpHostRequired" });
+    }
   } else {
-    if (/\s/.test(jumpHost)) {
-      errors.push({ field: "jumpHost", code: "editor.validate.jumpHostNoSpaces" });
+    const jumpUser = s.jumpUser.trim();
+    if (!jumpUser) {
+      errors.push({ field: "jumpUser", code: "editor.validate.usernameRequired" });
+    } else if (/\s/.test(jumpUser)) {
+      errors.push({ field: "jumpUser", code: "editor.validate.usernameNoSpaces" });
+    } else if (FORBIDDEN_QUOTE_BACKSLASH_RE.test(jumpUser)) {
+      errors.push({ field: "jumpUser", code: "editor.validate.usernameForbiddenChars" });
     }
-    if (jumpHost.includes("@")) {
-      errors.push({ field: "jumpHost", code: "editor.validate.jumpHostNoAtSign" });
-    }
-    if (FORBIDDEN_QUOTE_BACKSLASH_RE.test(jumpHost)) {
-      errors.push({ field: "jumpHost", code: "editor.validate.jumpHostForbiddenChars" });
-    }
-    if (jumpHost.includes("[") || jumpHost.includes("]")) {
-      errors.push({ field: "jumpHost", code: "editor.validate.jumpHostNoBrackets" });
-    }
-  }
 
-  if (parsePort(s.jumpPort.trim()) === null) {
-    errors.push({ field: "jumpPort", code: "editor.validate.portRange" });
+    const jumpHost = s.jumpHost.trim();
+    if (!jumpHost) {
+      errors.push({ field: "jumpHost", code: "editor.validate.jumpHostRequired" });
+    } else {
+      if (/\s/.test(jumpHost)) {
+        errors.push({ field: "jumpHost", code: "editor.validate.jumpHostNoSpaces" });
+      }
+      if (jumpHost.includes("@")) {
+        errors.push({ field: "jumpHost", code: "editor.validate.jumpHostNoAtSign" });
+      }
+      if (FORBIDDEN_QUOTE_BACKSLASH_RE.test(jumpHost)) {
+        errors.push({ field: "jumpHost", code: "editor.validate.jumpHostForbiddenChars" });
+      }
+      if (jumpHost.includes("[") || jumpHost.includes("]")) {
+        errors.push({ field: "jumpHost", code: "editor.validate.jumpHostNoBrackets" });
+      }
+    }
+
+    if (parsePort(s.jumpPort.trim()) === null) {
+      errors.push({ field: "jumpPort", code: "editor.validate.portRange" });
+    }
   }
 
   if (s.forwards.length === 0) {
@@ -155,7 +229,11 @@ export function validateFormState(s: EditorFormState): FormFieldError[] {
     }
   });
 
-  if (FORBIDDEN_QUOTE_BACKSLASH_RE.test(s.identityFile)) {
+  // Inherit mode has no editable path, so there is nothing to validate.
+  if (
+    (s.jumpMode === "manual" || s.identityMode === "override") &&
+    FORBIDDEN_QUOTE_BACKSLASH_RE.test(s.identityFile)
+  ) {
     errors.push({ field: "identityFile", code: "editor.validate.identityFileForbiddenChars" });
   }
 
@@ -167,12 +245,21 @@ export function validateFormState(s: EditorFormState): FormFieldError[] {
 // - "-p" only when the port differs from the parser default 22;
 // - identity path with spaces is wrapped in double quotes (a raw double
 //   quote inside the path is rejected by validation);
+// - linked+inherit omits -i: the backend materializes the host default;
 // - jump host containing ":" is bracketed for IPv6 round-trip safety.
-export function formToCommand(s: EditorFormState): FormToCommandResult {
-  const errors = validateFormState(s);
+export function formToCommand(
+  s: EditorFormState,
+  hosts: readonly JumpHost[],
+): FormToCommandResult {
+  const errors = validateFormState(s, hosts);
   if (errors.length > 0) {
     return { ok: false, errors };
   }
+
+  const host = selectedJumpHost(s, hosts);
+  const jumpUser = host ? host.user : s.jumpUser.trim();
+  const jumpHost = host ? host.host : s.jumpHost.trim();
+  const jumpPort = host ? String(host.port) : s.jumpPort.trim();
 
   const parts: string[] = ["ssh"];
 
@@ -180,13 +267,14 @@ export function formToCommand(s: EditorFormState): FormToCommandResult {
     parts.push("-g");
   }
 
-  const jumpPort = s.jumpPort.trim();
   if (Number(jumpPort) !== 22) {
     parts.push("-p", jumpPort);
   }
 
   const identityFile = s.identityFile.trim();
-  if (identityFile) {
+  const useIdentity =
+    s.jumpMode === "manual" || s.identityMode === "override";
+  if (useIdentity && identityFile) {
     parts.push(
       "-i",
       /\s/.test(identityFile) ? `"${identityFile}"` : identityFile,
@@ -200,11 +288,39 @@ export function formToCommand(s: EditorFormState): FormToCommandResult {
     );
   }
 
-  const jumpHost = s.jumpHost.trim();
   const hostPart = jumpHost.includes(":") ? `[${jumpHost}]` : jumpHost;
-  parts.push(`${s.jumpUser.trim()}@${hostPart}`);
+  parts.push(`${jumpUser}@${hostPart}`);
 
   return { ok: true, command: parts.join(" ") };
+}
+
+/** Link metadata derived from the form mode. */
+export function formToJumpLink(
+  s: EditorFormState,
+  hosts: readonly JumpHost[],
+): JumpLinkMeta {
+  const host = selectedJumpHost(s, hosts);
+  if (s.jumpMode === "library" && host) {
+    return {
+      jump_host_id: host.id,
+      jump_host_manual: false,
+      // Defensive guard: an empty override path cannot override anything, so
+      // it must behave as inherit and let the backend materialize the default.
+      identity_override:
+        s.identityMode === "override" && s.identityFile.trim() !== "",
+    };
+  }
+  return { jump_host_manual: true, identity_override: false };
+}
+
+/** Exact `(user, host, port)` match, used by command-tab link retention. */
+export function matchJumpHostId(
+  user: string,
+  host: string,
+  port: number,
+  hosts: readonly JumpHost[],
+): string | null {
+  return hosts.find((h) => h.user === user && h.host === host && h.port === port)?.id ?? null;
 }
 
 // True when the user hasn't touched any field that carries intent. A pristine
@@ -212,6 +328,7 @@ export function formToCommand(s: EditorFormState): FormToCommandResult {
 // move, not a failure: there is simply nothing to convert yet.
 export function isFormBlank(s: EditorFormState): boolean {
   return (
+    s.jumpMode === "manual" &&
     s.jumpUser.trim() === "" &&
     s.jumpHost.trim() === "" &&
     !s.bindAll &&
@@ -224,21 +341,29 @@ export function isFormBlank(s: EditorFormState): boolean {
   );
 }
 
-// Back-fill from an existing config (edit mode). Structured fields only,
-// never re-parsing raw_command; ports converted with String(); jump host
-// goes through stripHostBrackets defensively so a legacy bracketed value
-// is stored as the bare address the form expects (review G1).
-export function configToFormState(cfg: TunnelConfig): EditorFormState {
+// Back-fill from an existing config (edit mode). A link that still resolves is
+// preselected from the library; everything else becomes manual entry.
+export function configToFormState(
+  cfg: TunnelConfig,
+  hosts: readonly JumpHost[],
+): EditorFormState {
+  const linked =
+    !cfg.jump_host_manual &&
+    cfg.jump_host_id != null &&
+    hosts.find((h) => h.id === cfg.jump_host_id);
   return {
+    jumpMode: linked ? "library" : "manual",
+    jumpHostId: linked ? cfg.jump_host_id ?? "" : "",
     jumpUser: cfg.jump_user,
     jumpHost: stripHostBrackets(cfg.jump_host),
     jumpPort: String(cfg.jump_port),
+    identityMode: linked && !cfg.identity_override ? "inherit" : "override",
+    identityFile: cfg.identity_file ?? "",
     forwards: cfg.forwards.map((f) => ({
       localPort: String(f.local_port),
       remoteHost: f.remote_host,
       remotePort: String(f.remote_port),
     })),
     bindAll: cfg.bind_all,
-    identityFile: cfg.identity_file ?? "",
   };
 }

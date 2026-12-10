@@ -7,7 +7,7 @@ import {
   type TunnelFilter,
 } from "../lib/filtering";
 import type { ViewChoice } from "../lib/prefs";
-import type { TunnelInfo } from "../types";
+import type { JumpHost, TunnelInfo } from "../types";
 import EmptyState from "./EmptyState";
 import ResultBar from "./ResultBar";
 import TunnelCards from "./TunnelCards";
@@ -27,6 +27,8 @@ interface Props {
   onOpenRowMenu: (id: string, anchor: DOMRect) => void;
   onBulk: (action: "connect" | "disconnect", ids: string[]) => void;
   onAdd: () => void;
+  /** Live jump host lookup for the weak "via alias" marker. */
+  jumpHostById: ReadonlyMap<string, JumpHost>;
 }
 
 /**
@@ -48,6 +50,7 @@ export default function TunnelWorkspace({
   onOpenRowMenu,
   onBulk,
   onAdd,
+  jumpHostById,
 }: Props) {
   const { t } = useTranslation();
   const [dragKey, setDragKey] = useState<string | null>(null);
@@ -152,6 +155,7 @@ export default function TunnelWorkspace({
     onDropGroup,
     onBulk: (action: "connect" | "disconnect", ids: string[]) =>
       onBulk(action, ids),
+    jumpHostById,
   };
 
   return (

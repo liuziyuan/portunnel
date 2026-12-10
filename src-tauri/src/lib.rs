@@ -11,7 +11,7 @@ mod tunnel;
 
 use commands::AppManager;
 use manager::TunnelManager;
-use model::TunnelConfig;
+use model::{Msg, TunnelConfig};
 use store::load_tunnels;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -38,13 +38,22 @@ pub fn run() {
     }
 
     let mut tunnels = load_tunnels();
-    migrate_env_case(&mut tunnels);
-    if migrate_hops(&mut tunnels) {
-        if let Err(e) = store::save_tunnels(&tunnels) {
-            tracing::warn!("hops migration failed: {}", e);
+    let mut hosts = store::load_jump_hosts();
+    // Compute every startup fix on memory first, then persist once. A failed
+    // save leaves the files untouched (the next start retries) and surfaces a
+    // structured warning when no earlier startup warning claimed the slot.
+    let env_changed = migrate_env_case(&mut tunnels);
+    let hops_changed = migrate_hops(&mut tunnels);
+    let jump_changed = model::reconcile_jump_hosts(&mut tunnels, &mut hosts);
+    if env_changed || hops_changed || jump_changed {
+        if let Err(e) = store::save_jump_hosts_and_tunnels(&hosts, &tunnels) {
+            tracing::warn!("startup migration failed: {}", e);
+            store::set_startup_warning(Msg::JumpHostMigrationFailed {
+                detail: e.to_string(),
+            });
         }
     }
-    let manager = TunnelManager::new(tunnels);
+    let manager = TunnelManager::new(tunnels, hosts);
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -82,6 +91,10 @@ pub fn run() {
             commands::list_tunnels,
             commands::get_startup_warning,
             commands::get_data_dir,
+            commands::list_jump_hosts,
+            commands::add_jump_host,
+            commands::update_jump_host,
+            commands::delete_jump_host,
             commands::parse_command,
             commands::add_tunnel,
             commands::update_tunnel,
@@ -120,9 +133,9 @@ pub fn run() {
 // ─── 一次性数据迁移 ────────────────────────────────────────────────────────────
 
 // One-time migration: fold legacy lowercase environment names ("qa"/"prod")
-// into their uppercase form so they merge with existing entries. Idempotent —
-// nothing is written when every environment is already uppercase.
-fn migrate_env_case(tunnels: &mut Vec<TunnelConfig>) {
+// into their uppercase form so they merge with existing entries. Returns
+// whether anything changed; the caller persists all startup fixes at once.
+fn migrate_env_case(tunnels: &mut [TunnelConfig]) -> bool {
     let mut changed = false;
     for c in tunnels.iter_mut() {
         if let Some(env) = &c.environment {
@@ -137,11 +150,7 @@ fn migrate_env_case(tunnels: &mut Vec<TunnelConfig>) {
             }
         }
     }
-    if changed {
-        if let Err(e) = store::save_tunnels(tunnels) {
-            tracing::warn!("env case migration failed: {}", e);
-        }
-    }
+    changed
 }
 
 // One-time migration: give configs written before the `hops` field existed an
@@ -395,6 +404,9 @@ mod tests {
             group: None,
             environment: None,
             labels: Vec::new(),
+            jump_host_id: None,
+            jump_host_manual: false,
+            identity_override: false,
         }
     }
 

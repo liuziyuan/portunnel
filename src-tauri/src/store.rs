@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-use crate::model::{normalize_labels, Msg, TunnelConfig};
+use crate::model::{normalize_labels, JumpHost, Msg, TunnelConfig};
 
 const KEYRING_SERVICE: &str = "sshmgmt";
 
@@ -9,7 +9,12 @@ const KEYRING_SERVICE: &str = "sshmgmt";
 // never written to; it only exists so upgrades keep working.
 pub const APP_DIR_NAME: &str = "portunnel";
 pub const LEGACY_DIR_NAME: &str = "sshmgmt";
-const MIGRATED_FILES: [&str; 3] = ["tunnels.json", "group_order.json", "collapsed_groups.json"];
+const MIGRATED_FILES: [&str; 4] = [
+    "tunnels.json",
+    "group_order.json",
+    "collapsed_groups.json",
+    "jump_hosts.json",
+];
 
 fn base_dir() -> PathBuf {
     dirs::config_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")))
@@ -222,6 +227,157 @@ pub fn save_tunnels(tunnels: &[TunnelConfig]) -> Result<()> {
     Ok(())
 }
 
+fn jump_hosts_path() -> PathBuf {
+    config_dir().join("jump_hosts.json")
+}
+
+fn trim_optional(value: Option<String>) -> Option<String> {
+    value
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// Parse `jump_hosts.json` tolerantly: a single corrupt entry must not drop
+/// the rest. Structurally unusable entries (empty id/alias/user/host or port
+/// 0) are skipped; duplicate ids keep the first entry, because a tunnel link
+/// can only resolve to one entity.
+fn parse_jump_hosts(data: &str) -> Vec<JumpHost> {
+    let values: Vec<serde_json::Value> = match serde_json::from_str(data) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!("Failed to parse jump_hosts.json, using an empty list: {}", e);
+            return Vec::new();
+        }
+    };
+    let total = values.len();
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut hosts = Vec::new();
+    for value in values {
+        let mut host = match serde_json::from_value::<JumpHost>(value) {
+            Ok(h) => h,
+            Err(e) => {
+                tracing::warn!("Skipping invalid jump host entry: {}", e);
+                continue;
+            }
+        };
+        host.alias = host.alias.trim().to_string();
+        host.user = host.user.trim().to_string();
+        host.host = host.host.trim().to_string();
+        host.identity_file = trim_optional(host.identity_file);
+        host.note = trim_optional(host.note);
+        if host.id.trim().is_empty()
+            || host.alias.is_empty()
+            || host.user.is_empty()
+            || host.host.is_empty()
+            || host.port == 0
+        {
+            tracing::warn!("Skipping structurally invalid jump host entry");
+            continue;
+        }
+        if !seen_ids.insert(host.id.clone()) {
+            tracing::warn!("Skipping duplicate jump host id {}", host.id);
+            continue;
+        }
+        hosts.push(host);
+    }
+    if hosts.len() != total {
+        tracing::warn!(
+            "Loaded {} of {} jump host entries (invalid entries skipped)",
+            hosts.len(),
+            total
+        );
+    }
+    hosts
+}
+
+fn load_jump_hosts_in(dir: &Path) -> Vec<JumpHost> {
+    let path = dir.join("jump_hosts.json");
+    if !path.exists() {
+        return Vec::new();
+    }
+    match std::fs::read_to_string(&path) {
+        Ok(data) => parse_jump_hosts(&data),
+        Err(e) => {
+            tracing::warn!("Failed to read jump_hosts.json: {}", e);
+            Vec::new()
+        }
+    }
+}
+
+pub fn load_jump_hosts() -> Vec<JumpHost> {
+    load_jump_hosts_in(&config_dir())
+}
+
+pub fn save_jump_hosts(hosts: &[JumpHost]) -> Result<()> {
+    let dir = config_dir();
+    std::fs::create_dir_all(&dir)
+        .context("Failed to create config directory")?;
+    let data = serde_json::to_string_pretty(hosts)?;
+    std::fs::write(jump_hosts_path(), data).context("Failed to write jump_hosts.json")?;
+    Ok(())
+}
+
+/// Write two JSON files with best-effort compensation. Both payloads are
+/// already serialized by the caller, so a serialization failure never touches
+/// the disk. If writing B fails, A is restored to its original bytes (or
+/// removed when it did not exist); a failed restore is reported in the error
+/// detail. JSON files have no transaction, so this is the closest we can get
+/// to B5.4's "all or nothing" rule.
+pub(crate) fn save_pair_in(
+    dir: &Path,
+    name_a: &str,
+    data_a: &str,
+    name_b: &str,
+    data_b: &str,
+) -> Result<()> {
+    std::fs::create_dir_all(dir).context("Failed to create config directory")?;
+    let path_a = dir.join(name_a);
+    let path_b = dir.join(name_b);
+    let original_a = std::fs::read(&path_a).ok();
+    let original_b = std::fs::read(&path_b).ok();
+
+    std::fs::write(&path_a, data_a)
+        .with_context(|| format!("Failed to write {name_a}"))?;
+
+    if let Err(write_err) = std::fs::write(&path_b, data_b) {
+        let restore_a = match &original_a {
+            Some(bytes) => std::fs::write(&path_a, bytes),
+            None => match std::fs::remove_file(&path_a) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e),
+            },
+        };
+        let restore_b = match &original_b {
+            Some(bytes) => std::fs::write(&path_b, bytes),
+            None => Ok(()),
+        };
+        let mut detail = write_err.to_string();
+        if restore_a.is_err() || restore_b.is_err() {
+            detail.push_str(" (rollback failed)");
+        }
+        return Err(anyhow::anyhow!("Failed to write {name_b}: {detail}"));
+    }
+    Ok(())
+}
+
+/// Save the jump host library and all tunnel configs together. Both payloads
+/// are serialized before the first byte is written.
+pub fn save_jump_hosts_and_tunnels(
+    hosts: &[JumpHost],
+    tunnels: &[TunnelConfig],
+) -> Result<()> {
+    let hosts_data = serde_json::to_string_pretty(hosts)?;
+    let tunnels_data = serde_json::to_string_pretty(tunnels)?;
+    save_pair_in(
+        &config_dir(),
+        "jump_hosts.json",
+        &hosts_data,
+        "tunnels.json",
+        &tunnels_data,
+    )
+}
+
 /// Account key for keychain: "user@host:port"
 fn account_key(user: &str, host: &str, port: u16) -> String {
     format!("{}@{}:{}", user, host, port)
@@ -382,6 +538,7 @@ mod tests {
     const TUNNELS: &str = r#"[{"id":"a"}]"#;
     const ORDER: &str = r#"["GI","CD"]"#;
     const COLLAPSED: &str = r#"["GI"]"#;
+    const JUMP_HOSTS: &str = r#"[{"id":"j","alias":"Ops","user":"u","host":"h","port":22}]"#;
 
     #[test]
     fn legacy_copied_and_preserved() {
@@ -392,6 +549,7 @@ mod tests {
                 ("tunnels.json", TUNNELS),
                 ("group_order.json", ORDER),
                 ("collapsed_groups.json", COLLAPSED),
+                ("jump_hosts.json", JUMP_HOSTS),
             ],
         );
 
@@ -503,6 +661,113 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(new_dir.join("collapsed_groups.json")).unwrap(),
             COLLAPSED
+        );
+    }
+
+    // ─── jump_hosts.json ────────────────────────────────────────────────────
+
+    fn valid_host(id: &str) -> serde_json::Value {
+        json!({
+            "id": id,
+            "alias": "Ops",
+            "user": "u",
+            "host": "h",
+            "port": 22
+        })
+    }
+
+    #[test]
+    fn parse_jump_hosts_skips_corrupt_entries() {
+        let data = json!([
+            valid_host("good"),
+            {"id": "broken"},
+            {"id": "  ", "alias": "a", "user": "u", "host": "h", "port": 22},
+            {"id": "zero", "alias": "a", "user": "u", "host": "h", "port": 0},
+            {"id": "noalias", "alias": " ", "user": "u", "host": "h", "port": 22}
+        ])
+        .to_string();
+        let hosts = parse_jump_hosts(&data);
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].id, "good");
+    }
+
+    #[test]
+    fn parse_jump_hosts_non_array_empty() {
+        assert!(parse_jump_hosts(r#"{"not":"an array"}"#).is_empty());
+        assert!(parse_jump_hosts("not json").is_empty());
+    }
+
+    #[test]
+    fn parse_jump_hosts_keeps_first_duplicate_id() {
+        let mut second = valid_host("same");
+        second["alias"] = json!("Second");
+        let data = json!([valid_host("same"), second]).to_string();
+        let hosts = parse_jump_hosts(&data);
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].alias, "Ops");
+    }
+
+    #[test]
+    fn parse_jump_hosts_normalizes_optional_fields() {
+        let data = json!([{
+            "id": "a",
+            "alias": "  Ops  ",
+            "user": " u ",
+            "host": " h ",
+            "port": 22,
+            "identity_file": "   ",
+            "note": "  n  "
+        }])
+        .to_string();
+        let hosts = parse_jump_hosts(&data);
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].alias, "Ops");
+        assert_eq!(hosts[0].user, "u");
+        assert_eq!(hosts[0].host, "h");
+        assert_eq!(hosts[0].identity_file, None);
+        assert_eq!(hosts[0].note.as_deref(), Some("n"));
+    }
+
+    #[test]
+    fn load_jump_hosts_missing_file_empty() {
+        let dir = temp_base("jump-hosts-missing");
+        assert!(load_jump_hosts_in(&dir).is_empty());
+    }
+
+    #[test]
+    fn save_pair_writes_both_files() {
+        let dir = temp_base("pair-ok");
+        save_pair_in(&dir, "a.json", r#"{"a":1}"#, "b.json", r#"{"b":2}"#).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("a.json")).unwrap(), r#"{"a":1}"#);
+        assert_eq!(std::fs::read_to_string(dir.join("b.json")).unwrap(), r#"{"b":2}"#);
+    }
+
+    #[test]
+    fn save_pair_rolls_back_on_second_write_failure() {
+        let dir = temp_base("pair-rollback");
+        std::fs::write(dir.join("a.json"), r#"{"old":true}"#).unwrap();
+        // A directory where the second file is expected makes fs::write fail.
+        std::fs::create_dir_all(dir.join("b.json")).unwrap();
+
+        let err = save_pair_in(&dir, "a.json", r#"{"new":true}"#, "b.json", r#"{"b":2}"#);
+        assert!(err.is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.json")).unwrap(),
+            r#"{"old":true}"#,
+            "first file must be restored to its original bytes"
+        );
+    }
+
+    #[test]
+    fn save_pair_restores_absent_first_file_on_failure() {
+        let dir = temp_base("pair-absent");
+        std::fs::create_dir_all(dir.join("b.json")).unwrap();
+
+        let err = save_pair_in(&dir, "a.json", r#"{"new":true}"#, "b.json", r#"{"b":2}"#);
+        assert!(err.is_err());
+        assert!(
+            !dir.join("a.json").exists(),
+            "first file did not exist before, so it must be removed again"
         );
     }
 }

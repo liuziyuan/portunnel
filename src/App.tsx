@@ -1,15 +1,16 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import {
   listTunnels, connectTunnel, disconnectTunnel, reconnectTunnel,
   deleteTunnel, onStateChanged, onPasswordRequired, onNotice,
   exportTunnels, importTunnels, pickExportPath, pickImportPath,
   getGroupOrder, setGroupOrder as setGroupOrderAPI,
   getCollapsedGroups, setCollapsedGroups as setCollapsedGroupsAPI,
-  getStartupWarning, enterLightweightMode, leaveLightweightMode,
-  minimizeToTray, quitApp,
+  getStartupWarning, listJumpHosts,
+  enterLightweightMode, leaveLightweightMode, minimizeToTray, quitApp,
 } from "./api";
 import type { PasswordRequiredPayload, NoticePayload } from "./api";
-import type { TunnelInfo } from "./types";
+import type { JumpHost, TunnelInfo } from "./types";
 import i18n, {
   applyLanguage,
   renderMsg,
@@ -23,6 +24,9 @@ import {
   type ShortcutAction,
 } from "./shortcuts";
 import Header from "./components/Header";
+import BusinessSidebar, {
+  type BusinessPage,
+} from "./components/BusinessSidebar";
 import StatusBar from "./components/StatusBar";
 import Toolbar from "./components/Toolbar";
 import TunnelWorkspace from "./components/TunnelWorkspace";
@@ -31,6 +35,9 @@ import LabelFilterPopover from "./components/LabelFilterPopover";
 import RowMenu from "./components/RowMenu";
 import SelectedLabelsBar from "./components/SelectedLabelsBar";
 import TunnelEditor from "./components/TunnelEditor";
+import JumpHostsPage from "./components/JumpHostsPage";
+import JumpHostEditor from "./components/JumpHostEditor";
+import DeleteJumpHostDialog from "./components/DeleteJumpHostDialog";
 import PasswordModal from "./components/PasswordModal";
 import SettingsPage, {
   type SettingsSection,
@@ -38,10 +45,13 @@ import SettingsPage, {
 import UpdateBar from "./components/UpdateBar";
 import {
   applyTheme,
+  readSidebar,
   readTheme,
   readView,
+  writeSidebar,
   writeTheme,
   writeView,
+  type SidebarChoice,
   type ThemeChoice,
   type ViewChoice,
 } from "./lib/prefs";
@@ -52,6 +62,7 @@ import {
   type StateBucket,
   type TunnelFilter,
 } from "./lib/filtering";
+import { countJumpHostUsage, jumpHostById } from "./lib/jumpHosts";
 
 // ─── Banner (toast) feedback ───────────────────────────────────────────────────
 // error / warn banners are persistent — the user must click ✕ to dismiss them.
@@ -69,10 +80,14 @@ type OverlayState =
   | { type: "labels"; anchor: DOMRect }
   | { type: "rowMenu"; tunnelId: string; anchor: DOMRect };
 
+type Page = BusinessPage | "settings";
+
 const AUTO_DISMISS_MS = 6000;
 
 export default function App() {
+  const { t } = useTranslation();
   const [tunnels, setTunnels] = useState<TunnelInfo[]>([]);
+  const [jumpHosts, setJumpHosts] = useState<JumpHost[]>([]);
   const [showEditor, setShowEditor] = useState(false);
   const [editTarget, setEditTarget] = useState<TunnelInfo | null>(null);
   const [pendingPassword, setPendingPassword] = useState<PasswordRequiredPayload | null>(null);
@@ -81,13 +96,18 @@ export default function App() {
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
   const [theme, setTheme] = useState<ThemeChoice>(readTheme);
   const [view, setViewState] = useState<ViewChoice>(readView);
-  const [page, setPage] = useState<"list" | "settings">("list");
+  const [page, setPage] = useState<Page>("tunnels");
+  const [settingsReturnPage, setSettingsReturnPage] = useState<BusinessPage>("tunnels");
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection>("appearance");
   // Bumped on every open-settings request so the page remounts at the
   // requested section even when it is already visible (e.g. header button
   // while the user navigated to another section).
   const [settingsNonce, setSettingsNonce] = useState(0);
+  const [sidebar, setSidebar] = useState<SidebarChoice>(readSidebar);
+  const [jumpHostEditor, setJumpHostEditor] =
+    useState<{ mode: "add" } | { mode: "edit"; host: JumpHost } | null>(null);
+  const [deleteJumpHostTarget, setDeleteJumpHostTarget] = useState<JumpHost | null>(null);
   const [langChoice, setLangChoice] = useState<LangChoice>(savedLanguageChoice);
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState<StateBucket>("all");
@@ -146,6 +166,11 @@ export default function App() {
       setCollapsedGroups(await getCollapsedGroups());
     } catch (e) {
       notify("error", i18n.t("banner.loadCollapsedFailed", { detail: renderMsg(toMessage(e)) }));
+    }
+    try {
+      setJumpHosts(await listJumpHosts());
+    } catch (e) {
+      notify("error", i18n.t("banner.loadJumpHostsFailed", { detail: renderMsg(toMessage(e)) }));
     }
   }, [notify]);
 
@@ -295,6 +320,14 @@ export default function App() {
     [query, stateFilter, selectedLabels, matchMode],
   );
   const labelUsages = useMemo(() => countLabelUsage(tunnels), [tunnels]);
+  const jumpHostsById = useMemo(() => jumpHostById(jumpHosts), [jumpHosts]);
+  const jumpHostUsage = useMemo(
+    () =>
+      new Map(
+        jumpHosts.map((host) => [host.id, countJumpHostUsage(tunnels, host.id)]),
+      ),
+    [tunnels, jumpHosts],
+  );
   const selectedLabelItems = selectedLabels.map((key) => ({
     key,
     label: labelUsages.get(key)?.label ?? key,
@@ -358,11 +391,19 @@ export default function App() {
   };
   const openSettings = (section: SettingsSection = "appearance") => {
     setOverlay(null);
+    if (page !== "settings") setSettingsReturnPage(page);
     setSettingsSection(section);
     setSettingsNonce((n) => n + 1);
     setPage("settings");
   };
-  const closeSettings = () => setPage("list");
+  const closeSettings = () => setPage(settingsReturnPage);
+
+  const toggleSidebar = () => {
+    const next: SidebarChoice =
+      sidebar === "expanded" ? "collapsed" : "expanded";
+    setSidebar(next);
+    writeSidebar(next);
+  };
 
   const handleThemeChange = (choice: ThemeChoice) => {
     setTheme(choice);
@@ -406,11 +447,16 @@ export default function App() {
   // and dispatch are read through a ref so the listener never sees stale
   // dialog/page state.
   //
-  // Esc priority (current main semantics): overlay → editor → password
-  // (cancel = disconnect) → settings. FloatingLayer/MoreMenu already close
-  // themselves from a capture-phase Esc handler, so this branch only runs for
+  // Esc priority: overlay → jump host editor / delete dialog → tunnel editor
+  // → password (cancel = disconnect) → settings return. FloatingLayer /
+  // MoreMenu close themselves from a capture-phase Esc handler, and the nested
+  // JumpHostEditor swallows Esc in capture phase, so this branch only runs for
   // the remaining surfaces.
-  const dialogOpen = showEditor || pendingPassword !== null;
+  const dialogOpen =
+    showEditor ||
+    pendingPassword !== null ||
+    jumpHostEditor !== null ||
+    deleteJumpHostTarget !== null;
 
   const dispatchShortcut = useCallback((action: ShortcutAction) => {
     switch (action) {
@@ -438,7 +484,8 @@ export default function App() {
         break;
       case "search":
         if (dialogOpen) break;
-        if (page === "settings") setPage("list");
+        // Search only exists on the tunnels page; leave settings/jump hosts.
+        if (page !== "tunnels") setPage("tunnels");
         requestAnimationFrame(() => {
           searchRef.current?.focus();
           searchRef.current?.select();
@@ -447,20 +494,23 @@ export default function App() {
       case "settings":
         if (dialogOpen) break;
         if (page === "settings") {
-          setPage("list");
+          setPage(settingsReturnPage);
         } else {
           openSettings();
         }
         break;
       case "closeDialog":
         if (overlay) { setOverlay(null); break; }
+        if (jumpHostEditor) { setJumpHostEditor(null); break; }
+        if (deleteJumpHostTarget) { setDeleteJumpHostTarget(null); break; }
         if (showEditor) { setShowEditor(false); setEditTarget(null); break; }
         if (pendingPassword) { handlePasswordCancel(); break; }
-        if (page === "settings") setPage("list");
+        if (page === "settings") setPage(settingsReturnPage);
         break;
     }
   }, [
-    dialogOpen, overlay, page, pendingPassword, showEditor, notify,
+    dialogOpen, overlay, jumpHostEditor, deleteJumpHostTarget, page,
+    pendingPassword, showEditor, settingsReturnPage, notify,
     handlePasswordCancel,
   ]);
 
@@ -478,20 +528,23 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const onJumpHostsPage = page === "jumpHosts";
+  const headerAdd = onJumpHostsPage
+    ? () => {
+        setOverlay(null);
+        setJumpHostEditor({ mode: "add" });
+      }
+    : openAdd;
+  const headerAddLabel = onJumpHostsPage ? t("header.addJumpHost") : t("header.add");
+
   return (
-    <div style={{
-      // Fixed-viewport column: header and banners never scroll, only <main>
-      // does. This keeps the title/actions bar pinned as a permanent top bar
-      // and stops the whole document from scrolling behind it.
-      height: "100vh", display: "flex", flexDirection: "column",
-      overflow: "hidden", backgroundColor: "var(--bg)", color: "var(--fg)",
-      fontFamily: "system-ui, -apple-system, sans-serif",
-    }}>
+    <div className="app-shell">
       <Header
         onExport={handleExport}
         onImport={handleImport}
         onOpenSettings={() => openSettings()}
-        onAdd={openAdd}
+        onAdd={headerAdd}
+        addLabel={headerAddLabel}
       />
 
       {/* Feedback banners: stack of error/warn (persistent, click ✕) and
@@ -513,82 +566,108 @@ export default function App() {
         />
       )}
 
-      {page === "list" && (
-        <>
-          <Toolbar
-            tunnels={tunnels}
-            query={query}
-            onQueryChange={setQuery}
-            stateFilter={stateFilter}
-            onStateFilterChange={setStateFilter}
-            selectedLabelCount={selectedLabels.length}
-            labelsOpen={overlay?.type === "labels"}
-            onToggleLabels={handleToggleLabels}
-            filtering={filtering}
-            anyExpanded={anyExpanded}
-            onExpandAll={expandAll}
-            onCollapseAll={collapseAll}
-            view={view}
-            onViewChange={handleViewChange}
-            searchRef={searchRef}
-            labelBtnRef={labelBtnRef}
-          />
-
-          {selectedLabels.length > 0 && (
-            <SelectedLabelsBar
-              labels={selectedLabelItems}
-              matchMode={matchMode}
-              onRemove={toggleSelectedLabel}
-              onToggleMode={() =>
-                setMatchMode((m) => (m === "and" ? "any" : "and"))
-              }
-              onClear={() => setSelectedLabels([])}
-            />
-          )}
-        </>
-      )}
-
-      <main className="app-main">
-        {page === "list" ? (
-          <TunnelWorkspace
-            tunnels={tunnels}
-            groupOrder={groupOrder}
-            onGroupOrderChange={handleGroupOrderChange}
-            collapsedGroups={collapsedGroups}
-            onCollapsedChange={handleCollapsedChange}
-            filter={filter}
-            view={view}
-            menuTunnelId={overlay?.type === "rowMenu" ? overlay.tunnelId : null}
-            onConnect={handleConnect}
-            onDisconnect={handleDisconnect}
-            onOpenRowMenu={handleOpenRowMenu}
-            onBulk={handleBulk}
-            onAdd={openAdd}
-          />
-        ) : (
-          <SettingsPage
-            key={`${settingsSection}:${settingsNonce}`}
-            notify={notify}
-            onBack={closeSettings}
-            initialSection={settingsSection}
-            theme={theme}
-            onThemeChange={handleThemeChange}
-            view={view}
-            onViewChange={handleViewChange}
-            langChoice={langChoice}
-            onLanguageChange={selectLanguage}
-            onResetDefaults={handleResetDefaults}
-            checkForUpdates={updater.checkNow}
-            updateChecking={updater.checking}
+      <div className="app-shell__body">
+        {page !== "settings" && (
+          <BusinessSidebar
+            page={page}
+            collapsed={sidebar === "collapsed"}
+            onNavigate={(next) => {
+              setOverlay(null);
+              setPage(next);
+            }}
+            onToggle={toggleSidebar}
           />
         )}
-      </main>
 
-      <StatusBar
-        projectCount={projectCount}
-        tunnelCount={tunnels.length}
-        connectedCount={connectedCount}
-      />
+        <div className="app-content">
+          {page === "tunnels" && (
+            <>
+              <Toolbar
+                tunnels={tunnels}
+                query={query}
+                onQueryChange={setQuery}
+                stateFilter={stateFilter}
+                onStateFilterChange={setStateFilter}
+                selectedLabelCount={selectedLabels.length}
+                labelsOpen={overlay?.type === "labels"}
+                onToggleLabels={handleToggleLabels}
+                filtering={filtering}
+                anyExpanded={anyExpanded}
+                onExpandAll={expandAll}
+                onCollapseAll={collapseAll}
+                view={view}
+                onViewChange={handleViewChange}
+                searchRef={searchRef}
+                labelBtnRef={labelBtnRef}
+              />
+
+              {selectedLabels.length > 0 && (
+                <SelectedLabelsBar
+                  labels={selectedLabelItems}
+                  matchMode={matchMode}
+                  onRemove={toggleSelectedLabel}
+                  onToggleMode={() =>
+                    setMatchMode((m) => (m === "and" ? "any" : "and"))
+                  }
+                  onClear={() => setSelectedLabels([])}
+                />
+              )}
+            </>
+          )}
+
+          <main className="app-main">
+            {page === "tunnels" ? (
+              <TunnelWorkspace
+                tunnels={tunnels}
+                groupOrder={groupOrder}
+                onGroupOrderChange={handleGroupOrderChange}
+                collapsedGroups={collapsedGroups}
+                onCollapsedChange={handleCollapsedChange}
+                filter={filter}
+                view={view}
+                menuTunnelId={overlay?.type === "rowMenu" ? overlay.tunnelId : null}
+                onConnect={handleConnect}
+                onDisconnect={handleDisconnect}
+                onOpenRowMenu={handleOpenRowMenu}
+                onBulk={handleBulk}
+                onAdd={openAdd}
+                jumpHostById={jumpHostsById}
+              />
+            ) : page === "jumpHosts" ? (
+              <JumpHostsPage
+                jumpHosts={jumpHosts}
+                tunnels={tunnels}
+                usageById={jumpHostUsage}
+                onAdd={() => setJumpHostEditor({ mode: "add" })}
+                onEdit={(host) => setJumpHostEditor({ mode: "edit", host })}
+                onDelete={(host) => setDeleteJumpHostTarget(host)}
+              />
+            ) : (
+              <SettingsPage
+                key={`${settingsSection}:${settingsNonce}`}
+                notify={notify}
+                onBack={closeSettings}
+                initialSection={settingsSection}
+                theme={theme}
+                onThemeChange={handleThemeChange}
+                view={view}
+                onViewChange={handleViewChange}
+                langChoice={langChoice}
+                onLanguageChange={selectLanguage}
+                onResetDefaults={handleResetDefaults}
+                checkForUpdates={updater.checkNow}
+                updateChecking={updater.checking}
+              />
+            )}
+          </main>
+
+          <StatusBar
+            projectCount={projectCount}
+            tunnelCount={tunnels.length}
+            connectedCount={connectedCount}
+          />
+        </div>
+      </div>
 
       {overlay && (
         <FloatingLayer anchor={overlay.anchor} onClose={closeOverlay}>
@@ -628,9 +707,41 @@ export default function App() {
         <TunnelEditor
           editTarget={editTarget}
           tunnels={tunnels}
+          jumpHosts={jumpHosts}
           notify={notify}
           onClose={() => { setShowEditor(false); setEditTarget(null); }}
           onSaved={reload}
+          onJumpHostsChanged={reload}
+        />
+      )}
+
+      {jumpHostEditor && (
+        <JumpHostEditor
+          mode={jumpHostEditor.mode}
+          host={jumpHostEditor.mode === "edit" ? jumpHostEditor.host : undefined}
+          jumpHosts={jumpHosts}
+          usageCount={
+            jumpHostEditor.mode === "edit"
+              ? jumpHostUsage.get(jumpHostEditor.host.id) ?? 0
+              : 0
+          }
+          notify={notify}
+          onClose={() => setJumpHostEditor(null)}
+          onSaved={() => {
+            setJumpHostEditor(null);
+            reload();
+          }}
+        />
+      )}
+
+      {deleteJumpHostTarget && (
+        <DeleteJumpHostDialog
+          host={deleteJumpHostTarget}
+          usage={jumpHostUsage.get(deleteJumpHostTarget.id) ?? 0}
+          tunnels={tunnels}
+          notify={notify}
+          onClose={() => setDeleteJumpHostTarget(null)}
+          onDeleted={reload}
         />
       )}
 
