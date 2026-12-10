@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -8,7 +9,7 @@ use uuid::Uuid;
 use crate::lightweight;
 use crate::model::{
     apply_jump_host_snapshot, normalize_jump_host_input, normalize_labels,
-    sync_tunnels_for_jump_host, validate_jump_host, JumpHost, JumpHostInput,
+    sync_tunnels_for_jump_host, validate_jump_host, ForwardKind, JumpHost, JumpHostInput,
     JumpHostSaveResult, Msg, TunnelConfig, TunnelInfo, TunnelJumpLink, TunnelState,
 };
 use crate::manager::TunnelManager;
@@ -577,27 +578,72 @@ pub async fn identity_path_exists(path: String) -> bool {
 
 // ─── Keychain helpers ─────────────────────────────────────────────────────────
 
+/// Every keychain password entry that could belong to this tunnel: each hop of
+/// the jump chain, plus the target host of every `:22` Local forward (its
+/// username comes from the remembered target-user entry). Deduplicated.
+/// Targets without a remembered username cannot be reconstructed and are
+/// skipped — the second-layer prompt never auto-reads saved passwords, so an
+/// orphaned entry has no runtime effect.
+fn password_delete_targets(
+    config: &TunnelConfig,
+    remembered_user: impl Fn(&str, u16) -> Option<String>,
+) -> Vec<(String, String, u16)> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+
+    for hop in config.resolved_hops() {
+        if seen.insert((hop.user.clone(), hop.host.clone(), hop.port)) {
+            out.push((hop.user, hop.host, hop.port));
+        }
+    }
+
+    for forward in &config.forwards {
+        if forward.kind != ForwardKind::Local || forward.remote_port != 22 {
+            continue;
+        }
+        let Some(user) = remembered_user(&forward.remote_host, forward.remote_port) else {
+            tracing::debug!(
+                "No remembered username for {}:{}; skipping saved-password cleanup",
+                forward.remote_host,
+                forward.remote_port
+            );
+            continue;
+        };
+        if seen.insert((user.clone(), forward.remote_host.clone(), forward.remote_port)) {
+            out.push((user, forward.remote_host.clone(), forward.remote_port));
+        }
+    }
+
+    out
+}
+
 #[tauri::command]
 pub async fn delete_saved_password(
     id: String,
     mgr: State<'_, AppManager>,
 ) -> Result<(), Msg> {
-    let m = mgr.lock().await;
-    if let Some(c) = m.get_config(&id) {
-        // Delete every hop's saved password; report the first failure after
-        // attempting them all (single-hop keeps the old error semantics).
-        let hops = c.resolved_hops();
-        let mut first_error: Option<String> = None;
-        for hop in &hops {
-            if let Err(e) = store::delete_password(&hop.user, &hop.host, hop.port) {
-                if first_error.is_none() {
-                    first_error = Some(e.to_string());
-                }
+    // Clone the config and release the manager lock before the blocking
+    // keychain calls.
+    let config = {
+        let m = mgr.lock().await;
+        m.get_config(&id).cloned()
+    };
+    let Some(config) = config else {
+        return Ok(());
+    };
+
+    // Attempt every entry; report the first real failure. Missing entries are
+    // treated as success by store::delete_password, so this stays idempotent.
+    let mut first_error: Option<String> = None;
+    for (user, host, port) in password_delete_targets(&config, store::get_target_user) {
+        if let Err(e) = store::delete_password(&user, &host, port) {
+            if first_error.is_none() {
+                first_error = Some(e.to_string());
             }
         }
-        if let Some(e) = first_error {
-            return Err(Msg::CommandFailed { detail: e });
-        }
+    }
+    if let Some(e) = first_error {
+        return Err(Msg::CommandFailed { detail: e });
     }
     Ok(())
 }
@@ -680,4 +726,119 @@ pub fn minimize_to_tray(app: tauri::AppHandle) -> Result<(), Msg> {
 #[tauri::command]
 pub fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(hops: serde_json::Value, forwards: serde_json::Value) -> TunnelConfig {
+        serde_json::from_value(serde_json::json!({
+            "id": "t1",
+            "name": "T",
+            "raw_command": "",
+            "jump_user": "u",
+            "jump_host": "h",
+            "jump_port": 22,
+            "hops": hops,
+            "forwards": forwards,
+            "bind_all": false,
+            "identity_file": null,
+            "auto_reconnect": true
+        }))
+        .expect("valid TunnelConfig")
+    }
+
+    fn hop(user: &str, host: &str, port: u16) -> serde_json::Value {
+        serde_json::json!({ "user": user, "host": host, "port": port })
+    }
+
+    fn forward(kind: &str, host: &str, port: u16) -> serde_json::Value {
+        serde_json::json!({
+            "local_port": 1080,
+            "remote_host": host,
+            "remote_port": port,
+            "kind": kind
+        })
+    }
+
+    #[test]
+    fn includes_every_hop_and_resolved_target() {
+        let cfg = config(
+            serde_json::json!([hop("u", "jump", 22)]),
+            serde_json::json!([forward("local", "target", 22)]),
+        );
+        let got = password_delete_targets(&cfg, |h, p| {
+            if h == "target" && p == 22 {
+                Some("tu".to_string())
+            } else {
+                None
+            }
+        });
+        assert_eq!(
+            got,
+            vec![
+                ("u".into(), "jump".into(), 22),
+                ("tu".into(), "target".into(), 22),
+            ]
+        );
+    }
+
+    #[test]
+    fn deduplicates_hops_and_targets() {
+        let cfg = config(
+            serde_json::json!([hop("u", "jump", 22), hop("u", "jump", 22)]),
+            serde_json::json!([
+                forward("local", "target", 22),
+                forward("local", "target", 22)
+            ]),
+        );
+        let got = password_delete_targets(&cfg, |_, _| Some("tu".into()));
+        assert_eq!(got.len(), 2);
+        assert!(got.contains(&("u".into(), "jump".into(), 22)));
+        assert!(got.contains(&("tu".into(), "target".into(), 22)));
+    }
+
+    #[test]
+    fn skips_target_without_remembered_username() {
+        let cfg = config(
+            serde_json::json!([hop("u", "jump", 22)]),
+            serde_json::json!([forward("local", "target", 22)]),
+        );
+        let got = password_delete_targets(&cfg, |_, _| None);
+        assert_eq!(got, vec![("u".into(), "jump".into(), 22)]);
+    }
+
+    #[test]
+    fn ignores_non_local_and_non_22_forward_targets() {
+        let cfg = config(
+            serde_json::json!([hop("u", "jump", 22)]),
+            serde_json::json!([
+                forward("dynamic", "socks", 22),
+                forward("remote", "local-service", 22),
+                forward("local", "db", 5432)
+            ]),
+        );
+        let got = password_delete_targets(&cfg, |_, _| Some("tu".into()));
+        assert_eq!(got, vec![("u".into(), "jump".into(), 22)]);
+    }
+
+    #[test]
+    fn includes_all_hops_of_a_chain() {
+        let cfg = config(
+            serde_json::json!([
+                hop("u1", "jump1", 22),
+                hop("u2", "jump2", 2222)
+            ]),
+            serde_json::json!([]),
+        );
+        let got = password_delete_targets(&cfg, |_, _| None);
+        assert_eq!(
+            got,
+            vec![
+                ("u1".into(), "jump1".into(), 22),
+                ("u2".into(), "jump2".into(), 2222),
+            ]
+        );
+    }
 }

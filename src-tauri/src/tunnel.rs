@@ -1316,6 +1316,22 @@ async fn password_phase(
                 tracing::info!("Auth OK via saved password ({})", layer);
                 return Ok(AuthOutcome { authed: true, pubkey_uploaded: None });
             }
+            // The server explicitly rejected the saved credential (password
+            // changed, or an MFA one-time code has expired). Drop it now so
+            // every reconnect stops burning an extra auth attempt against the
+            // server's MaxAuthTries budget. Failures are non-fatal: the user
+            // is about to be prompted anyway.
+            match store::delete_password(user, host, port) {
+                Ok(()) => tracing::warn!(
+                    "Saved password rejected ({}); removed from keychain",
+                    layer
+                ),
+                Err(e) => tracing::warn!(
+                    "Saved password rejected ({}); keychain cleanup failed: {}",
+                    layer,
+                    e
+                ),
+            }
         }
     }
 

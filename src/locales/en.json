@@ -64,6 +64,8 @@
     "edit": "Edit",
     "delete": "Delete",
     "confirmDelete": "Delete?",
+    "clearPassword": "Clear saved password",
+    "confirmClearPassword": "Clear saved password?",
     "cancel": "Cancel"
   },
   "common": {
@@ -231,6 +233,7 @@
     "usernamePlaceholder": "Username",
     "passwordPlaceholder": "Enter password",
     "savePassword": "Remember password (stored in the system keychain)",
+    "dynamicCodeHint": "If you use a one-time code or multi-factor authentication, enter the fixed password and the code together; avoid saving the password in such environments.",
     "uploadPubkey": "Upload public key after connect (passwordless next time)",
     "fingerprint": "Fingerprint: {{value}}",
     "noPrivateKeySuffix": " (private key missing, cannot go passwordless)",
@@ -244,6 +247,8 @@
     "loadCollapsedFailed": "Failed to load collapsed groups: {{detail}}",
     "tunnelFailed": "Tunnel \"{{name}}\" failed to connect: {{reason}}",
     "deleteFailed": "Failed to delete: {{detail}}",
+    "passwordCleared": "Cleared the saved password for \"{{name}}\"; the next connect will prompt for it.",
+    "clearPasswordFailed": "Failed to clear the saved password: {{detail}}",
     "noExportableItems": "No tunnels or jump hosts to export",
     "exportSuccess": "Exported {{count}} tunnels and {{jumpHosts}} jump hosts to {{path}} (the file contains plaintext passwords — keep it safe)",
     "exportFailed": "Export failed: {{detail}}",

@@ -8,13 +8,15 @@ interface Props {
   onReconnect: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onClearPassword: () => void;
   /** Called after a successful action so App can close the overlay. */
   onClose: () => void;
 }
 
 /**
- * Shared row/card ⋯ menu (R6.7/R6.9): reconnect / edit / delete with a
- * two-step delete. Positioned by FloatingLayer; one overlay at a time in App.
+ * Shared row/card ⋯ menu (R6.7/R6.9): reconnect / edit / clear saved password
+ * / delete with a two-step confirmation on each destructive action.
+ * Positioned by FloatingLayer; one overlay at a time in App.
  */
 export default function RowMenu({
   tunnelId,
@@ -22,15 +24,16 @@ export default function RowMenu({
   onReconnect,
   onEdit,
   onDelete,
+  onClearPassword,
   onClose,
 }: Props) {
   const { t } = useTranslation();
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<null | "delete" | "clear">(null);
 
   // Second safety net beside App's key={tunnelId}: switching menus must never
-  // carry a pending "confirm delete" into another tunnel (M1).
+  // carry a pending confirmation into another tunnel (M1).
   useEffect(() => {
-    setConfirming(false);
+    setConfirming(null);
   }, [tunnelId]);
 
   return (
@@ -60,27 +63,47 @@ export default function RowMenu({
       <button
         type="button"
         role="menuitem"
-        className={`row-menu__item row-menu__item--danger${
-          confirming ? " row-menu__item--confirm" : ""
+        className={`row-menu__item${
+          confirming === "clear" ? " row-menu__item--confirm" : ""
         }`}
         onClick={() => {
-          if (!confirming) {
-            setConfirming(true);
+          if (confirming !== "clear") {
+            setConfirming("clear");
+            return;
+          }
+          onClearPassword();
+          onClose();
+        }}
+        onBlur={() => setConfirming(null)}
+      >
+        {confirming === "clear"
+          ? t("card.confirmClearPassword")
+          : t("card.clearPassword")}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className={`row-menu__item row-menu__item--danger${
+          confirming === "delete" ? " row-menu__item--confirm" : ""
+        }`}
+        onClick={() => {
+          if (confirming !== "delete") {
+            setConfirming("delete");
             return;
           }
           onDelete();
           onClose();
         }}
-        onBlur={() => setConfirming(false)}
+        onBlur={() => setConfirming(null)}
       >
-        {confirming ? t("card.confirmDelete") : t("card.delete")}
+        {confirming === "delete" ? t("card.confirmDelete") : t("card.delete")}
       </button>
-      {confirming && (
+      {confirming !== null && (
         <button
           type="button"
           role="menuitem"
           className="row-menu__item row-menu__item--muted"
-          onClick={() => setConfirming(false)}
+          onClick={() => setConfirming(null)}
         >
           {t("card.cancel")}
         </button>

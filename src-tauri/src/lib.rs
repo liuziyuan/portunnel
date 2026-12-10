@@ -20,19 +20,71 @@ use tauri::{
 };
 use tokio::sync::Mutex as TokioMutex;
 
+/// Initialize tracing to stderr and a daily-rolled file under the data dir.
+///
+/// MUST run after `store::migrate_legacy_data_dir`: the rolling appender
+/// creates `config_dir/logs`, and creating `config_dir` before the migration
+/// would make the legacy three-state check never fire again.
+///
+/// File logging is best-effort: if the directory cannot be created (read-only
+/// home, permissions), the app falls back to stderr only and keeps starting.
+/// The appender is synchronous on purpose — quitting goes through
+/// `app.exit(0)`, which does not guarantee a `non_blocking` worker guard is
+/// dropped, so buffered tail logs could be lost.
+fn init_logging() {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+
+    let filter = || {
+        tracing_subscriber::EnvFilter::try_from_default_env()
+            .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("portunnel=debug"))
+    };
+
+    let file_layer = match tracing_appender::rolling::Builder::new()
+        .rotation(tracing_appender::rolling::Rotation::DAILY)
+        .filename_prefix("portunnel")
+        .filename_suffix("log")
+        .max_log_files(7)
+        .build(store::log_dir())
+    {
+        Ok(appender) => Some(
+            tracing_subscriber::fmt::layer()
+                // The file gets no ANSI escapes; stderr keeps terminal colors.
+                .with_ansi(false)
+                .with_writer(appender),
+        ),
+        Err(e) => {
+            tracing_subscriber::registry()
+                .with(filter())
+                .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+                .init();
+            tracing::warn!(
+                "file logging disabled ({}): {}",
+                store::log_dir().display(),
+                e
+            );
+            return;
+        }
+    };
+
+    tracing_subscriber::registry()
+        .with(filter())
+        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+        .with(file_layer)
+        .init();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("portunnel=debug")),
-        )
-        .init();
+    // Earliest possible point: must precede logging (whose rolling appender
+    // creates config_dir/logs) and any load_tunnels()/save_*(), because both
+    // would create the config dir and defeat the three-state legacy-dir check.
+    let migration_warning = store::migrate_legacy_data_dir();
 
-    // Earliest possible point: must precede load_tunnels() and any save_*(),
-    // because both create the config dir and would defeat the three-state
-    // legacy-dir check.
-    if let Some(warning) = store::migrate_legacy_data_dir() {
+    init_logging();
+
+    // Only now can the migration result be logged and handed to the frontend.
+    if let Some(warning) = migration_warning {
         tracing::warn!("legacy data dir migration: {:?}", warning);
         store::set_startup_warning(warning);
     }

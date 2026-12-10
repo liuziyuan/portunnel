@@ -29,6 +29,13 @@ pub fn data_dir_display() -> String {
     config_dir().display().to_string()
 }
 
+/// Directory for rolled log files. Deliberately does NOT create it: the legacy
+/// data-dir migration relies on `config_dir()` not existing yet, so callers
+/// must only create this after `migrate_legacy_data_dir` has run.
+pub(crate) fn log_dir() -> PathBuf {
+    config_dir().join("logs")
+}
+
 /// Legacy data dir; only `migrate_legacy_data_dir` may reference it.
 fn legacy_config_dir() -> PathBuf {
     base_dir().join(LEGACY_DIR_NAME)
@@ -401,8 +408,12 @@ pub fn set_password(user: &str, host: &str, port: u16, password: &str) -> Result
 pub fn delete_password(user: &str, host: &str, port: u16) -> Result<()> {
     let account = account_key(user, host, port);
     let entry = keyring::Entry::new(KEYRING_SERVICE, &account)?;
-    entry.delete_credential()?;
-    Ok(())
+    match entry.delete_credential() {
+        // Idempotent: deleting a credential that was never saved (or already
+        // cleared) is a success, so callers don't need to probe first.
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Account key for a remembered target-host username. Reserved prefix keeps it

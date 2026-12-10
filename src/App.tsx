@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   listTunnels, connectTunnel, disconnectTunnel, reconnectTunnel,
-  deleteTunnel, onStateChanged, onPasswordRequired, onNotice,
+  deleteTunnel, deleteSavedPassword, onStateChanged, onPasswordRequired, onNotice,
   exportTunnels, importTunnels, pickExportPath, pickImportPath,
   getGroupOrder, setGroupOrder as setGroupOrderAPI,
   getCollapsedGroups, setCollapsedGroups as setCollapsedGroupsAPI,
@@ -236,6 +236,18 @@ export default function App() {
     setOverlay(null);
     try { await deleteTunnel(id); await reload(); }
     catch (e) { notify("error", i18n.t("banner.deleteFailed", { detail: renderMsg(toMessage(e)) })); }
+  };
+
+  // Clear every saved keychain password for this tunnel (jump chain + :22
+  // target hosts). The tunnel keeps running; the next connect will prompt.
+  const handleClearPassword = async (id: string, name: string) => {
+    setOverlay(null);
+    try {
+      await deleteSavedPassword(id);
+      notify("success", i18n.t("banner.passwordCleared", { name }));
+    } catch (e) {
+      notify("error", i18n.t("banner.clearPasswordFailed", { detail: renderMsg(toMessage(e)) }));
+    }
   };
 
   // The export file embeds keychain passwords in PLAINTEXT — remind the user
@@ -719,6 +731,9 @@ export default function App() {
                     setShowEditor(true);
                   }}
                   onDelete={() => handleDelete(info.config.id)}
+                  onClearPassword={() =>
+                    handleClearPassword(info.config.id, info.config.name)
+                  }
                   onClose={closeOverlay}
                 />
               );

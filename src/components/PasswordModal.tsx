@@ -22,7 +22,7 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
   const { id, prompt, layer, host, needUsername, hopIndex, hopTotal } = request;
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [save, setSave] = useState(true);
+  const [save, setSave] = useState(false);
   const [upload, setUpload] = useState(true);
   const [keys, setKeys] = useState<PublicKeyInfo[]>([]);
   const [selectedKey, setSelectedKey] = useState("");
@@ -131,6 +131,9 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
             placeholder={t("pw.passwordPlaceholder")}
             style={inputStyle}
           />
+          <p style={{ color: "var(--faint)", fontSize: 12, marginTop: 6, marginBottom: 0 }}>
+            {t("pw.dynamicCodeHint")}
+          </p>
 
           <label style={{
             display: "flex", alignItems: "center", gap: 8,
