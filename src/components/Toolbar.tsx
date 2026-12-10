@@ -102,6 +102,7 @@ export default function Toolbar({
           title={t("toolbar.labelFilter")}
         >
           <Icon name="tag" />
+          <span className="icon-btn__label">{t("toolbar.labelFilter")}</span>
           {selectedLabelCount > 0 && (
             <span className="icon-btn__badge">{selectedLabelCount}</span>
           )}
