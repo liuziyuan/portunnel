@@ -52,8 +52,6 @@ export const disconnectTunnel = (id: string): Promise<void> =>
 export const reconnectTunnel = (id: string): Promise<void> =>
   invoke("reconnect_tunnel", { id });
 
-export const reconnectAll = (): Promise<void> => invoke("reconnect_all");
-
 // ─── Password ─────────────────────────────────────────────────────────────────
 
 export const submitPassword = (

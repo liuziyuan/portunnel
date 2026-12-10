@@ -210,18 +210,6 @@ impl TunnelManager {
         }
     }
 
-    /// Stop all running tunnels, then restart them. For VPN switch scenarios.
-    pub fn reconnect_all(&mut self, app: &tauri::AppHandle) {
-        let ids: Vec<String> = self.handles.keys().cloned().collect();
-        for id in &ids {
-            self.stop_tunnel(id);
-        }
-        // Brief delay is handled by the tunnel tasks' reconnect backoff
-        for id in &ids {
-            self.start_tunnel(id, app);
-        }
-    }
-
     /// Deliver a password response to a waiting tunnel task.
     pub fn submit_password(
         &self,

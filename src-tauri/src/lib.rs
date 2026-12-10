@@ -78,7 +78,6 @@ pub fn run() {
             commands::connect_tunnel,
             commands::disconnect_tunnel,
             commands::reconnect_tunnel,
-            commands::reconnect_all,
             commands::submit_password,
             commands::list_public_keys,
             commands::delete_saved_password,
@@ -141,7 +140,7 @@ use commands::TrayLabels;
 use tauri::Wry;
 
 /// Build the tray menu from the given labels. Menu item ids are stable
-/// ("show"/"reconnect"/"quit") regardless of language — `on_menu_event`
+/// ("show"/"quit") regardless of language — `on_menu_event`
 /// dispatches on ids, so language switches never touch event handling.
 /// Used both for the startup fallback (hardcoded zh, replaced by the
 /// frontend's applyLanguage moments after mount) and by rebuild_tray.
@@ -150,10 +149,9 @@ pub(crate) fn build_tray_menu(
     l: &TrayLabels,
 ) -> tauri::Result<Menu<Wry>> {
     let show_item = MenuItem::with_id(app, "show", &l.show, true, None::<&str>)?;
-    let reconnect_item = MenuItem::with_id(app, "reconnect", &l.reconnect_all, true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit", &l.quit, true, None::<&str>)?;
-    Menu::with_items(app, &[&show_item, &reconnect_item, &sep, &quit_item])
+    Menu::with_items(app, &[&show_item, &sep, &quit_item])
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -162,7 +160,6 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     // first 1-2 seconds (adjudication A2/G4, risk R4).
     let labels = TrayLabels {
         show: "显示主窗口".into(),
-        reconnect_all: "全部重连".into(),
         quit: "退出".into(),
         tooltip: "SSH 隧道管理器".into(),
     };
@@ -192,14 +189,6 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         // 右键菜单点击
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => toggle_window(app),
-            "reconnect" => {
-                let app_h = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let state = app_h.state::<AppManager>();
-                    let inner = app_h.clone();
-                    state.lock().await.reconnect_all(&inner);
-                });
-            }
             "quit" => app.exit(0),
             _ => {}
         })

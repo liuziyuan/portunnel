@@ -4,16 +4,14 @@ import Icon from "./Icon";
 import MoreMenu from "./MoreMenu";
 
 interface Props {
-  onReconnectAll: () => void;
   onExport: () => void;
   onImport: () => void;
   onOpenSettings: () => void;
   onAdd: () => void;
 }
 
-/** 54px app header: brand + reconnect all + more + settings + add (R2.1). */
+/** 54px app header: brand + more + settings + add (R2.1). */
 export default function Header({
-  onReconnectAll,
   onExport,
   onImport,
   onOpenSettings,
@@ -23,22 +21,11 @@ export default function Header({
   return (
     <header className="app-header">
       <div className="app-header__brand">
-        <img src={logoMark} alt="" width={24} height={24} draggable={false} />
+        <img src={logoMark} alt="" width={27} height={27} draggable={false} />
         <span className="app-header__title">{t("app.title")}</span>
-        <span className="app-header__tagline">{t("app.tagline")}</span>
       </div>
 
       <div className="app-header__actions">
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onReconnectAll}
-          aria-label={t("header.reconnectAll")}
-          title={t("header.reconnectAll")}
-        >
-          <Icon name="reconnect" size={16} />
-        </button>
-
         <MoreMenu onExport={onExport} onImport={onImport} />
 
         <button
@@ -48,11 +35,11 @@ export default function Header({
           aria-label={t("header.settings")}
           title={t("header.settings")}
         >
-          <Icon name="settings" size={16} />
+          <Icon name="settings" size={17} />
         </button>
 
         <button type="button" className="btn btn--primary" onClick={onAdd}>
-          <Icon name="plus" size={14} />
+          <Icon name="plus" size={17} />
           {t("header.add")}
         </button>
       </div>

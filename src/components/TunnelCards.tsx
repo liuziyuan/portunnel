@@ -52,11 +52,15 @@ export default function TunnelCards({
         );
         if (!visibility.visible) return null;
         return (
-          <section key={group.key} className="tunnel-group">
+          <section
+            key={group.key}
+            className="tunnel-group"
+            onDragOver={(e) => onDragOverGroup(e, group.key)}
+            onDrop={(e) => onDropGroup(e, group.key)}
+          >
             <ProjectGroupHeader
               groupKey={group.key}
               label={group.isUngrouped ? t("list.ungrouped") : group.key}
-              isUngrouped={group.isUngrouped}
               items={group.items}
               collapsed={visibility.collapsed}
               filtering={filtering}

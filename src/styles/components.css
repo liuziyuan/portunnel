@@ -452,6 +452,9 @@
 .group-header__drag {
   display: inline-flex;
   align-items: center;
+  /* Enlarge the drag hit area without changing the visual position. */
+  padding: 8px 7px;
+  margin: -8px -7px;
   color: var(--faint);
   cursor: grab;
   flex-shrink: 0;
@@ -479,13 +482,6 @@
 .group-header__collapse:hover {
   background: var(--surface-3);
   color: var(--fg);
-}
-
-.group-header__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
 }
 
 .group-header__name {
@@ -694,6 +690,11 @@
   white-space: nowrap;
 }
 
+/* Right-align the row action buttons only; header stays left-aligned. */
+.tunnel-table td.col-actions {
+  text-align: right;
+}
+
 .col-actions .icon-btn {
   margin-left: 2px;
 }
@@ -787,7 +788,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 2px;
+  margin-top: auto;
 }
 
 .tunnel-card__status {
@@ -1061,7 +1062,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 24px;
+  padding: 0 14px 0 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
@@ -1069,7 +1070,7 @@
 .app-header__brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   min-width: 0;
 }
 
@@ -1078,30 +1079,31 @@
 }
 
 .app-header__title {
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 650;
   letter-spacing: 0.2px;
-  white-space: nowrap;
-}
-
-.app-header__tagline {
-  font-size: 12px;
-  color: var(--muted);
-  padding-left: 10px;
-  border-left: 1px solid var(--line);
   white-space: nowrap;
 }
 
 .app-header__actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
 }
 
-@media (max-width: 980px) {
-  .app-header__tagline {
-    display: none;
-  }
+.app-header__actions .icon-btn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  border-radius: 7px;
+}
+
+.app-header__actions .btn {
+  margin-left: 6px;
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-weight: 600;
 }
 
 /* ── More menu ────────────────────────────────────────────────────────── */

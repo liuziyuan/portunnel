@@ -4,7 +4,6 @@
  */
 
 export type IconName =
-  | "reconnect"
   | "more"
   | "settings"
   | "plus"
@@ -26,15 +25,10 @@ interface Props {
   className?: string;
 }
 
+/** Icons authored on the 24×24 prototype grid. */
+const VIEWBOX_24: ReadonlySet<IconName> = new Set(["settings"]);
+
 const PATHS: Record<IconName, React.ReactNode> = {
-  reconnect: (
-    <>
-      <path d="M3.5 8a4.5 4.5 0 0 1 7.8-3.1" />
-      <path d="M12.8 3.4v2.9H9.9" />
-      <path d="M12.5 8a4.5 4.5 0 0 1-7.8 3.1" />
-      <path d="M3.2 12.6v-2.9h2.9" />
-    </>
-  ),
   more: (
     <>
       <circle cx="3.5" cy="8" r="1.1" fill="currentColor" stroke="none" />
@@ -44,8 +38,8 @@ const PATHS: Record<IconName, React.ReactNode> = {
   ),
   settings: (
     <>
-      <circle cx="8" cy="8" r="2.2" />
-      <path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z" />
     </>
   ),
   plus: <path d="M8 3v10M3 8h10" />,
@@ -101,14 +95,15 @@ const PATHS: Record<IconName, React.ReactNode> = {
 };
 
 export function Icon({ name, size = 16, className }: Props) {
+  const big = VIEWBOX_24.has(name);
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 16 16"
+      viewBox={big ? "0 0 24 24" : "0 0 16 16"}
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.5"
+      strokeWidth={big ? 1.8 : 1.5}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

@@ -1,13 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { healthSegments } from "../lib/filtering";
-import { labelColorVar } from "../lib/labels";
 import type { TunnelInfo } from "../types";
 import Icon from "./Icon";
 
 interface Props {
   groupKey: string;
   label: string;
-  isUngrouped: boolean;
   items: TunnelInfo[];
   collapsed: boolean;
   filtering: boolean;
@@ -39,7 +37,6 @@ function isActive(info: TunnelInfo): boolean {
 export default function ProjectGroupHeader({
   groupKey,
   label,
-  isUngrouped,
   items,
   collapsed,
   filtering,
@@ -108,15 +105,6 @@ export default function ProjectGroupHeader({
         <Icon name={collapsed ? "chevron-right" : "chevron-down"} size={13} />
       </button>
 
-      <span
-        className="group-header__dot"
-        style={
-          isUngrouped
-            ? { backgroundColor: "var(--faint)" }
-            : { backgroundColor: labelColorVar(groupKey) }
-        }
-        aria-hidden="true"
-      />
       <span className="group-header__name">{label}</span>
 
       <span className="group-header__summary">

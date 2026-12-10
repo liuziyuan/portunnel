@@ -185,15 +185,6 @@ pub async fn reconnect_tunnel(
     Ok(())
 }
 
-#[tauri::command]
-pub async fn reconnect_all(
-    mgr: State<'_, AppManager>,
-    app: tauri::AppHandle,
-) -> Result<(), Msg> {
-    mgr.lock().await.reconnect_all(&app);
-    Ok(())
-}
-
 // ─── Import / Export ──────────────────────────────────────────────────────────
 
 #[derive(Serialize)]
@@ -389,12 +380,11 @@ pub async fn delete_saved_password(
 
 /// Labels for the tray menu and tooltip, supplied by the frontend in the
 /// user's language (D3: the backend never knows about languages). Menu item
-/// ids stay "show"/"reconnect"/"quit" — the event dispatch matches on ids.
+/// ids stay "show"/"quit" — the event dispatch matches on ids.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrayLabels {
     pub show: String,
-    pub reconnect_all: String,
     pub quit: String,
     pub tooltip: String,
 }
@@ -420,8 +410,8 @@ pub async fn rebuild_tray(labels: TrayLabels, app: tauri::AppHandle) -> Result<(
     Ok(())
 }
 
-/// Set the main window title in the current language. The static title in
-/// tauri.conf.json ("portunnel") is only the pre-frontend fallback.
+/// Clear the main window title; the in-app header carries the brand. The
+/// static title in tauri.conf.json is empty so the title bar starts blank.
 #[tauri::command]
 pub async fn set_window_title(title: String, app: tauri::AppHandle) -> Result<(), Msg> {
     use tauri::Manager;

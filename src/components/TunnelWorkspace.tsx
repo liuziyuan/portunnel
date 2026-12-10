@@ -106,12 +106,14 @@ export default function TunnelWorkspace({
   const onDragOverGroup = (e: React.DragEvent, key: string) => {
     if (!canDrag || !dragKey || dragKey === key) return;
     e.preventDefault();
+    e.stopPropagation();
     e.dataTransfer.dropEffect = "move";
     setDropKey(key);
   };
 
   const onDropGroup = (e: React.DragEvent, key: string) => {
     e.preventDefault();
+    e.stopPropagation();
     handleDrop(key);
     setDropKey(null);
   };

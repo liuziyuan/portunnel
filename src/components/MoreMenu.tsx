@@ -50,8 +50,7 @@ export default function MoreMenu({ onExport, onImport }: Props) {
         aria-label={t("header.more")}
         title={t("header.more")}
       >
-        <Icon name="more" size={15} />
-        <span className="icon-btn__label">{t("header.more")}</span>
+        <Icon name="more" size={17} />
       </button>
       {open && (
         <div className="more-menu__pop" role="menu">

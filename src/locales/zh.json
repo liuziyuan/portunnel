@@ -1,14 +1,12 @@
 {
   "app": {
     "title": "portunnel",
-    "tagline": "SSH 隧道管理器",
     "windowTitle": "SSH 隧道管理器"
   },
   "header": {
     "export": "⬇ 导出",
     "import": "⬆ 导入",
-    "reconnectAll": "全部重连",
-    "add": "+ 新增隧道",
+    "add": "新增隧道",
     "settings": "设置",
     "more": "更多"
   },
@@ -239,7 +237,6 @@
   },
   "tray": {
     "show": "显示主窗口",
-    "reconnectAll": "全部重连",
     "quit": "退出"
   },
   "settings": {

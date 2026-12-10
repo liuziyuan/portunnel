@@ -110,11 +110,11 @@ export async function applyLanguage(choice: LangChoice): Promise<void> {
   }
   await i18next.changeLanguage(choice === "auto" ? resolveLanguage() : choice);
   const tooltip = i18next.t("app.windowTitle");
-  await invoke("set_window_title", { title: tooltip });
+  // The title bar stays blank (the in-app header carries the brand).
+  await invoke("set_window_title", { title: "" });
   await invoke("rebuild_tray", {
     labels: {
       show: i18next.t("tray.show"),
-      reconnectAll: i18next.t("tray.reconnectAll"),
       quit: i18next.t("tray.quit"),
       tooltip,
     },

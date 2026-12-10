@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   listTunnels, connectTunnel, disconnectTunnel, reconnectTunnel,
-  reconnectAll, deleteTunnel, onStateChanged, onPasswordRequired, onNotice,
+  deleteTunnel, onStateChanged, onPasswordRequired, onNotice,
   exportTunnels, importTunnels, pickExportPath, pickImportPath,
   getGroupOrder, setGroupOrder as setGroupOrderAPI,
   getCollapsedGroups, setCollapsedGroups as setCollapsedGroupsAPI,
@@ -192,7 +192,6 @@ export default function App() {
   const handleConnect    = (id: string) => wrap(() => connectTunnel(id))();
   const handleDisconnect = (id: string) => wrap(() => disconnectTunnel(id))();
   const handleReconnect  = (id: string) => wrap(() => reconnectTunnel(id))();
-  const handleReconnectAll = wrap(reconnectAll);
 
   const handleDelete = async (id: string) => {
     setOverlay(null);
@@ -448,7 +447,6 @@ export default function App() {
       fontFamily: "system-ui, -apple-system, sans-serif",
     }}>
       <Header
-        onReconnectAll={handleReconnectAll}
         onExport={handleExport}
         onImport={handleImport}
         onOpenSettings={() => openSettings()}

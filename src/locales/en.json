@@ -1,14 +1,12 @@
 {
   "app": {
     "title": "portunnel",
-    "tagline": "SSH Tunnel Manager",
     "windowTitle": "SSH Tunnel Manager"
   },
   "header": {
     "export": "⬇ Export",
     "import": "⬆ Import",
-    "reconnectAll": "Reconnect all",
-    "add": "+ Add tunnel",
+    "add": "Add tunnel",
     "settings": "Settings",
     "more": "More"
   },
@@ -239,7 +237,6 @@
   },
   "tray": {
     "show": "Show main window",
-    "reconnectAll": "Reconnect all",
     "quit": "Quit"
   },
   "settings": {

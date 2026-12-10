@@ -1,0 +1,1487 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>portunnel 列表原型</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="portunnel 隧道列表四种界面形态的可交互原型:紧凑表格、项目面板、隧道卡片网格、主从三栏,外加 GitHub 风格的标签选择器。切换视图、折叠项目、点击标签筛选、连接或断开隧道即可对比。也称隧道管理器列表改版原型。">
+<style>
+/* Layout: a prototype console on top (view switch + notes); below it one app canvas at the
+   app's default window size. The four views share shell, data and filters; only the body differs. */
+:root {
+  color-scheme: light;
+  --bg: #eef1f6;
+  --surface: #ffffff;
+  --fg: #111827;
+  --fg-2: #374151;
+  --muted: #64708a;
+  --line: #d8deea;
+  --accent: #2456d6;
+  --accent-soft: #e4ebfb;
+  --shadow: 0 18px 40px rgba(15, 23, 42, .16);
+
+  /* App canvas: fixed dark, because the app itself only ships a dark theme. */
+  --app-bg: #111827;
+  --app-panel: #1e2433;
+  --app-panel-2: #1f2937;
+  --app-pop: #262d3f;
+  --app-hover: #2a3346;
+  --app-active: #1b2b4d;
+  --app-line: #374151;
+  --app-line-hi: #4b5563;
+  --app-line-soft: #273044;
+  --app-fg: #f9fafb;
+  --app-fg-2: #d1d5db;
+  --app-muted: #9ca3af;
+  --app-faint: #6b7280;
+  --app-disabled: #4b5563;
+  --app-veil: rgba(0, 0, 0, .7);
+  --app-ok: #22c55e;       --app-ok-bg: #052e16;   --app-ok-fg: #86efac;
+  --app-warn: #f59e0b;     --app-warn-bg: #422006; --app-warn-fg: #fcd34d;
+  --app-bad: #ef4444;      --app-bad-bg: #450a0a;  --app-bad-fg: #fca5a5; --app-bad-row: rgba(239, 68, 68, .07);
+  --app-mute: #4b5563;     --app-mute-fg: #9ca3af;
+  --app-action: #3b82f6;   --app-action-hi: #2f6fe0; --app-on-accent: #ffffff;
+  --app-go-fg: #93c5fd;    --app-go-bg: rgba(59, 130, 246, .14);
+  --app-info-bg: #0c2a4a;
+  --app-on-filter: #0b1220;
+
+  --font-ui: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0b0e15;
+    --surface: #141824;
+    --fg: #f3f4f6;
+    --fg-2: #cbd5e1;
+    --muted: #94a3b8;
+    --line: #273149;
+    --accent: #8fb3ff;
+    --accent-soft: #1b2744;
+    --shadow: 0 18px 40px rgba(0, 0, 0, .5);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0e15;
+  --surface: #141824;
+  --fg: #f3f4f6;
+  --fg-2: #cbd5e1;
+  --muted: #94a3b8;
+  --line: #273149;
+  --accent: #8fb3ff;
+  --accent-soft: #1b2744;
+  --shadow: 0 18px 40px rgba(0, 0, 0, .5);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 40px;
+}
+.wrap { max-width: 1164px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+
+/* ── prototype console ───────────────────────────────────────────── */
+.console {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  padding: 16px; display: flex; flex-direction: column; gap: 12px;
+}
+.console-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.console-head h1 { margin: 0; font-size: 18px; line-height: 1.3; text-wrap: balance; }
+.console-head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; max-width: 64ch; }
+.console-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.tbtn {
+  font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--fg-2); cursor: pointer;
+}
+.tbtn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg button {
+  font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--fg-2); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.seg button:hover { border-color: var(--accent); color: var(--accent); }
+.seg button[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+.seg .key { font-size: 11px; opacity: .7; }
+.seg .rec { font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.tbtn:focus-visible, .seg button:focus-visible, .compare summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.notes {
+  display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 8px 28px; border-top: 1px solid var(--line); padding-top: 12px;
+}
+.notes .k {
+  display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--muted); margin-bottom: 2px;
+}
+.notes p { margin: 0; font-size: 13px; }
+.notes ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.notes li { margin: 2px 0; }
+.notes .cost { color: var(--muted); }
+.stage-wrap { display: flex; flex-direction: column; gap: 6px; }
+.canvas-meta { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
+.compare { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+.compare summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.compare .tw { overflow-x: auto; margin-top: 10px; }
+.compare table { border-collapse: collapse; font-size: 13px; min-width: 640px; }
+.compare th, .compare td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.compare th { color: var(--muted); font-weight: 600; }
+.compare td.good { color: var(--accent); font-weight: 600; }
+@media (max-width: 720px) { .notes { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── app canvas ──────────────────────────────────────────────────── */
+.stage {
+  position: relative; width: 100%; max-width: 1100px; margin: 0 auto;
+  height: min(700px, max(480px, calc(100vh - 300px)));
+  height: min(700px, max(480px, calc(100dvh - 300px)));
+  display: flex; flex-direction: column; overflow: hidden;
+  container-type: inline-size;
+  color-scheme: dark;
+  background: var(--app-bg); color: var(--app-fg);
+  border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+  font-family: var(--font-ui); font-size: 14px; line-height: 1.5;
+}
+.stage button { font-family: inherit; }
+.stage code, .stage .mono { font-family: var(--font-mono); }
+/* ── app shell ───────────────────────────────────────────────────── */
+.appbar {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 20px; background: var(--app-panel); border-bottom: 1px solid var(--app-line);
+}
+.brand { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 15px; font-weight: 600; }
+.brand svg { flex: none; color: var(--app-go-fg); }
+.appbar .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; min-width: 0; }
+
+#banners { flex: none; }
+.banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 20px; font-size: 13px; border-bottom: 1px solid var(--bline);
+  background: var(--bbg); color: var(--bfg);
+}
+.banner.error { --bbg: var(--app-bad-bg); --bline: var(--app-bad); --bfg: var(--app-bad-fg); }
+.banner.warn { --bbg: var(--app-warn-bg); --bline: var(--app-warn); --bfg: var(--app-warn-fg); }
+.banner.success { --bbg: var(--app-ok-bg); --bline: var(--app-ok); --bfg: var(--app-ok-fg); }
+.banner button { font: inherit; font-size: 14px; padding: 0 4px; border: 0; background: none; color: inherit; cursor: pointer; }
+
+#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scroller { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+
+/* buttons */
+.btn {
+  font: inherit; font-size: 13px; line-height: 20px; padding: 4px 11px; border-radius: 6px;
+  border: 1px solid var(--app-line); background: transparent; color: var(--app-muted);
+  cursor: pointer; white-space: nowrap;
+}
+.btn:hover { background: var(--app-hover); color: var(--app-fg-2); }
+.btn.primary { background: var(--app-action); border-color: var(--app-action); color: var(--app-on-accent); }
+.btn.primary:hover { background: var(--app-action-hi); border-color: var(--app-action-hi); color: var(--app-on-accent); }
+.btn.go { border-color: var(--app-go-fg); color: var(--app-go-fg); }
+.btn.go:hover { background: var(--app-go-bg); color: var(--app-go-fg); }
+.btn.retry { border-color: var(--app-warn); color: var(--app-warn-fg); }
+.btn.retry:hover { background: var(--app-warn-bg); color: var(--app-warn-fg); }
+.btn.danger { border-color: var(--app-bad); color: var(--app-bad-fg); }
+.btn.danger:hover { background: var(--app-bad-bg); color: var(--app-bad-fg); }
+.btn.main { min-width: 58px; text-align: center; }
+.iconbtn {
+  font: inherit; width: 26px; height: 26px; padding: 0; border-radius: 6px; line-height: 1;
+  border: 1px solid transparent; background: transparent; color: var(--app-muted); cursor: pointer;
+}
+.iconbtn:hover { background: var(--app-hover); color: var(--app-fg-2); border-color: var(--app-line); }
+
+/* focus */
+.stage :is(button, input, [tabindex]):focus-visible { outline: 2px solid var(--app-go-fg); outline-offset: 1px; }
+
+/* state */
+.dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--app-mute); }
+.dot.connected { background: var(--app-ok); box-shadow: 0 0 6px var(--app-ok); }
+.dot.connecting { background: var(--app-warn); }
+.dot.failed { background: var(--app-bad); }
+.dot.disconnected { background: var(--app-mute); }
+
+/* labels */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0;
+  font: inherit; font-size: 12px; line-height: 18px; padding: 1px 8px; border-radius: 999px;
+  border: 1px solid var(--cb); background: var(--cg); color: var(--c);
+  white-space: nowrap;
+}
+button.chip { cursor: pointer; }
+button.chip:hover { border-color: var(--c); }
+.chip.on { box-shadow: inset 0 0 0 1px var(--c); font-weight: 600; }
+.chip .cdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.chip .ct { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* toolbar */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 20px 12px; }
+.search {
+  flex: 1 1 200px; max-width: 360px; min-width: 0; font: inherit; font-size: 13px; line-height: 20px;
+  padding: 6px 11px; border-radius: 6px; border: 1px solid var(--app-line);
+  background: var(--app-panel-2); color: var(--app-fg);
+}
+.search::placeholder { color: var(--app-faint); }
+#chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.fchip {
+  font: inherit; font-size: 12px; line-height: 18px; padding: 2px 10px; border-radius: 999px;
+  cursor: pointer; border: 1px solid var(--fc); background: transparent; color: var(--fc); white-space: nowrap;
+}
+.fchip:hover { background: var(--app-hover); }
+.fchip[aria-pressed="true"] { background: var(--fc); color: var(--app-on-filter); }
+.fchip .n { opacity: .75; font-variant-numeric: tabular-nums; }
+.lfbar { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--app-muted); }
+
+/* shared group head */
+.grip { flex: none; font-size: 12px; line-height: 1; color: var(--app-faint); cursor: grab; }
+.caret { flex: none; width: 10px; font-size: 10px; color: var(--app-muted); }
+.gsum {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--app-muted);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.gsum b { color: var(--app-fg-2); font-weight: 500; }
+.gsum .bad { color: var(--app-bad-fg); }
+.gsum .sub { color: var(--app-warn-fg); }
+.spacer { flex: 1; min-width: 8px; }
+[draggable="true"] { user-select: none; }
+[draggable="true"].dragging { opacity: .45; }
+[draggable="true"].drag-over { outline: 2px solid var(--app-action); outline-offset: -2px; }
+.empty { padding: 48px 20px; text-align: center; color: var(--app-faint); font-size: 13px; }
+.dash { color: var(--app-disabled); }
+
+/* view A: compact table */
+.tbl { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.tbl th {
+  position: sticky; top: 0; z-index: 2; background: var(--app-panel);
+  text-align: left; font-weight: 500; font-size: 12px; color: var(--app-muted);
+  padding: 7px 12px; border-bottom: 1px solid var(--app-line);
+}
+.tbl td {
+  padding: 6px 12px; vertical-align: middle; font-size: 13px;
+  border-bottom: 1px solid var(--app-line-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tbl tr.trow > td:first-child { box-shadow: inset 3px 0 0 var(--sc); }
+.tbl tr.is-failed > td { background: var(--app-bad-row); }
+.tbl tr.rrow > td { padding-top: 0; padding-bottom: 7px; font-size: 12px; }
+.tbl .reason { color: var(--app-bad-fg); }
+.tbl tr.grow > td { padding: 0; border-bottom: 1px solid var(--app-line); background: var(--app-panel); }
+.ghead { display: flex; align-items: center; gap: 10px; padding: 9px 14px 9px 12px; cursor: pointer; }
+.ghead:hover { background: var(--app-hover); }
+.st { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--app-muted); }
+.ncell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ncell .chip { flex: none; }
+.tname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.tname .reason, .tname .sub { display: block; white-space: normal; font-size: 12px; line-height: 16px; }
+.tname .reason { color: var(--app-bad-fg); }
+.tname .sub { color: var(--app-warn-fg); }
+.tbl td.dim { color: var(--app-muted); font-size: 12px; }
+.tbl td.num { color: var(--app-go-fg); }
+
+/* view B: project panels */
+.panels { display: flex; flex-direction: column; gap: 12px; padding: 2px 20px 24px; }
+.panel { position: relative; background: var(--app-panel); border: 1px solid var(--app-line); border-radius: 10px; overflow: hidden; }
+.panel::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--sc); }
+.phead { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 10px 14px 10px 16px; cursor: pointer; }
+.phead:hover { background: var(--app-hover); }
+.pbody { border-top: 1px solid var(--app-line-soft); }
+.pfoot { padding: 5px 16px 7px 20px; font-size: 12px; color: var(--app-faint); border-top: 1px dashed var(--app-line-soft); }
+.row {
+  position: relative; display: grid; align-items: center; gap: 12px; min-height: 44px;
+  grid-template-columns: 14px minmax(110px, 1.05fr) minmax(150px, 1.5fr) auto auto;
+  grid-template-areas: "dot name route tags ops";
+  padding: 7px 12px 7px 16px;
+}
+.row:hover { background: var(--app-hover); }
+.row::before {
+  content: ""; position: absolute; left: 0; top: 5px; bottom: 5px; width: 3px;
+  border-radius: 0 2px 2px 0; background: var(--sc);
+}
+.b-dot { grid-area: dot; display: flex; align-items: center; }
+.b-name { grid-area: name; min-width: 0; }
+.b-route { grid-area: route; }
+.b-tags { grid-area: tags; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; min-width: 0; }
+.b-ops { grid-area: ops; }
+.row .tname { white-space: normal; overflow-wrap: anywhere; }
+.route {
+  display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: 12px; color: var(--app-fg-2);
+}
+.route .pt { color: var(--app-go-fg); }
+.route .arr { color: var(--app-faint); }
+.jnote { font-size: 12px; line-height: 18px; color: var(--app-muted); }
+.rops { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
+/* view A column widths (col, th and td share the class) */
+.c-state { width: 84px; }
+.c-env { width: 92px; }
+.c-local { width: 96px; }
+.c-target { width: 27%; }
+.c-jump { width: 184px; }
+.c-ops { width: 150px; }
+
+/* view C: tunnel cards */
+.sections { display: flex; flex-direction: column; gap: 14px; padding: 2px 20px 24px; }
+.shead { display: flex; align-items: center; gap: 10px; padding: 4px 6px 8px 4px; cursor: pointer; border-radius: 8px; }
+.shead:hover { background: var(--app-hover); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(258px, 1fr)); gap: 10px; }
+.card {
+  position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  padding: 13px 14px 12px 16px; background: var(--app-panel);
+  border: 1px solid var(--app-line); border-radius: 10px;
+}
+.card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--sc); }
+.card.is-failed { border-color: var(--app-bad); }
+.card-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; color: var(--app-mute-fg); }
+.badge.connected { color: var(--app-ok-fg); }
+.badge.connecting { color: var(--app-warn-fg); }
+.badge.failed { color: var(--app-bad-fg); }
+.card .ctags { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.card .tname { font-size: 14px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.card .route { white-space: normal; overflow-wrap: anywhere; }
+.card .creason { font-size: 12px; line-height: 16px; color: var(--app-bad-fg); overflow-wrap: anywhere; }
+.card .rops { margin-top: auto; padding-top: 4px; }
+
+/* view D: sidebar + list + detail */
+.tricols { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 212px minmax(0, 1fr) 296px; }
+.side {
+  min-height: 0; overflow-y: auto; padding: 12px 10px; background: var(--app-panel);
+  border-right: 1px solid var(--app-line); display: flex; flex-direction: column; gap: 14px;
+}
+.side h3 {
+  margin: 0 0 4px; padding: 0 8px; font-size: 11px; font-weight: 600;
+  letter-spacing: .06em; text-transform: uppercase; color: var(--app-faint);
+}
+.side .grp { display: flex; flex-direction: column; gap: 1px; }
+.side .clear { align-self: flex-start; margin: 0 6px; }
+.note-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; font: inherit; font-size: 13px;
+  text-align: left; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--app-fg-2); cursor: pointer;
+}
+.note-row:hover { background: var(--app-hover); }
+.note-row[aria-pressed="true"] { background: var(--cg, var(--app-active)); color: var(--app-fg); }
+.note-row .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-row .cnt { margin-left: auto; font-size: 12px; color: var(--app-muted); font-variant-numeric: tabular-nums; }
+.sdot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.midbar { padding: 10px 14px 8px; }
+.side-toggle { display: none; }
+.mgroup { padding: 12px 14px 4px; font-size: 11px; letter-spacing: .04em; color: var(--app-faint); }
+.mrow {
+  display: grid; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 12px 6px 14px;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  font: inherit; text-align: left; color: inherit; cursor: pointer;
+  border: 0; border-bottom: 1px solid var(--app-line-soft); background: transparent;
+}
+.mrow:hover { background: var(--app-hover); }
+.mrow.is-failed { background: var(--app-bad-row); }
+.mrow[aria-current="true"], .mrow[aria-current="true"].is-failed { background: var(--app-active); box-shadow: inset 2px 0 0 var(--app-action); }
+.mcell { min-width: 0; }
+.mcell .tname { white-space: normal; overflow-wrap: anywhere; }
+.mcell .route { margin-top: 1px; color: var(--app-muted); }
+.mstate { font-size: 12px; white-space: nowrap; color: var(--app-mute-fg); }
+.mstate.failed { color: var(--app-bad-fg); }
+.mstate.connected { color: var(--app-ok-fg); }
+.mstate.connecting { color: var(--app-warn-fg); }
+.detail { min-height: 0; overflow-y: auto; padding: 14px 16px 16px; background: var(--app-panel); border-left: 1px solid var(--app-line); }
+.dempty { padding: 40px 8px; text-align: center; font-size: 13px; color: var(--app-faint); }
+.dtop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dclose { display: none; }
+.dname { margin: 6px 0 10px; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.dreason {
+  margin: 0 0 10px; padding: 8px 10px; font-size: 12px; line-height: 18px; border-radius: 6px;
+  border: 1px solid var(--app-bad); background: var(--app-bad-bg); color: var(--app-bad-fg); overflow-wrap: anywhere;
+}
+.dreason .dim { color: var(--app-muted); }
+.specs { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin: 0 0 12px; font-size: 12px; }
+.specs dt { color: var(--app-muted); }
+.specs dd { margin: 0; color: var(--app-fg-2); overflow-wrap: anywhere; }
+.dgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 8px; }
+.dgroup .flabel { margin: 0 6px 0 0; }
+.dops { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding-top: 10px; border-top: 1px solid var(--app-line-soft); }
+
+/* editor modal + label picker */
+#overlay-root, #pop-root { position: absolute; inset: 0; }
+#pop-root { z-index: 60; pointer-events: none; }
+#pop-root > * { pointer-events: auto; }
+.ovl {
+  position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: var(--app-veil);
+}
+.modal {
+  display: flex; flex-direction: column; width: 640px; max-width: 100%; max-height: 100%;
+  background: var(--app-panel); border: 1px solid var(--app-line); border-radius: 10px;
+  box-shadow: 0 20px 60px var(--app-veil);
+}
+.modal h2 { margin: 0; padding: 16px 24px 12px; font-size: 16px; }
+.modal-body { padding: 0 24px 20px; overflow-y: auto; }
+.fgrid { display: flex; flex-direction: column; gap: 10px; }
+.frow { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 10px; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.flabel { font-size: 13px; color: var(--app-muted); }
+:is(.modal, .pop) input[type="text"] {
+  width: 100%; min-width: 0; font: inherit; font-size: 13px; line-height: 20px; padding: 7px 10px;
+  border-radius: 6px; border: 1px solid var(--app-line); background: var(--app-panel-2); color: var(--app-fg);
+}
+:is(.modal, .pop) input::placeholder { color: var(--app-faint); }
+.modal input[aria-invalid="true"] { border-color: var(--app-bad); }
+.ferr { font-size: 12px; color: var(--app-bad-fg); }
+.fnote { margin: 2px 0 0; font-size: 12px; line-height: 18px; color: var(--app-faint); }
+.modal footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 6px; }
+.lp {
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: 100%; min-width: 0;
+  min-height: 34px; padding: 4px 28px 4px 8px; text-align: left;
+  font: inherit; font-size: 13px; border-radius: 6px; border: 1px solid var(--app-line);
+  background: var(--app-panel-2); color: var(--app-fg); cursor: pointer;
+}
+.lp:hover { border-color: var(--app-line-hi); }
+.lp[aria-expanded="true"] { border-color: var(--app-action); }
+.lp .add { padding: 0 4px; font-size: 12px; line-height: 18px; color: var(--app-go-fg); white-space: nowrap; }
+.lp .caret2 { position: absolute; right: 9px; top: 50%; translate: 0 -50%; font-size: 10px; color: var(--app-muted); pointer-events: none; }
+.pop {
+  position: absolute; display: flex; flex-direction: column; max-height: 268px;
+  background: var(--app-pop); border: 1px solid var(--app-line-hi); border-radius: 8px;
+  box-shadow: 0 12px 32px var(--app-veil); overflow: hidden;
+}
+.pop > #pop-q { flex: none; width: calc(100% - 12px); margin: 6px 6px 4px; }
+.pop-list { margin: 0; padding: 0 0 4px; overflow-y: auto; min-height: 0; list-style: none; }
+.pitem {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; font: inherit; font-size: 13px;
+  text-align: left; padding: 5px 10px; border: 0; background: transparent; color: var(--app-fg-2); cursor: pointer;
+}
+.pitem:hover, .pitem.hi { background: var(--app-hover); }
+.pitem[aria-selected="true"] { background: var(--cg); color: var(--c); }
+.pitem[aria-selected="true"]:hover, .pitem[aria-selected="true"].hi { background: var(--cgh); }
+.pitem .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pitem .check { margin-left: auto; color: var(--c); visibility: hidden; }
+.pitem[aria-selected="true"] .check { visibility: visible; }
+.pitem.create { color: var(--app-go-fg); }
+.pop .hint { flex: none; padding: 6px 10px; font-size: 11px; color: var(--app-faint); border-top: 1px solid var(--app-line-soft); }
+.pop .none { padding: 10px; font-size: 13px; color: var(--app-faint); }
+.menu {
+  position: absolute; min-width: 156px; padding: 4px; background: var(--app-pop);
+  border: 1px solid var(--app-line-hi); border-radius: 8px; box-shadow: 0 12px 32px var(--app-veil);
+}
+.menu button {
+  display: block; width: 100%; font: inherit; font-size: 13px; text-align: left; padding: 5px 10px;
+  border: 0; border-radius: 5px; background: transparent; color: var(--app-fg-2); cursor: pointer;
+}
+.menu button:hover { background: var(--app-hover); }
+.menu button.danger { color: var(--app-bad-fg); }
+.menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--app-line-soft); }
+
+/* narrow canvas: the app's minimum window is 900px, narrower is a phone-width preview */
+@container (max-width: 1000px) {
+  .c-jump { display: none; }
+}
+@container (max-width: 880px) {
+  .tricols { grid-template-columns: 196px minmax(0, 1fr); }
+  .detail { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; width: min(320px, 92%); box-shadow: -12px 0 32px var(--app-veil); }
+  .dclose { display: inline-flex; }
+}
+@container (max-width: 780px) {
+  .c-target { display: none; }
+  .row {
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    grid-template-areas: "dot name ops" "dot route ops" "dot tags ops";
+    row-gap: 3px;
+  }
+  .b-tags { justify-content: flex-start; }
+}
+@container (max-width: 720px) {
+  .tricols { grid-template-columns: minmax(0, 1fr); }
+  .side {
+    position: absolute; z-index: 30; top: 0; left: 0; bottom: 0; width: min(240px, 84%);
+    transform: translateX(-102%); transition: transform .16s ease-out; box-shadow: 12px 0 32px var(--app-veil);
+  }
+  .side.open { transform: none; }
+  .side-toggle { display: inline-flex; }
+}
+@container (max-width: 620px) {
+  .c-env { display: none; }
+  .c-state { width: 28px; }
+  .c-ops { width: 132px; }
+  .st .lbl { display: none; }
+  .frow { grid-template-columns: minmax(0, 1fr); }
+  .phead, .ghead, .shead { flex-wrap: wrap; row-gap: 4px; }
+}
+@container (max-width: 480px) {
+  .c-local { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .side { transition: none; } }
+
+/* finishing touches */
+.tbl { margin-bottom: 24px; }
+.tname { display: block; }
+.pitem .cdot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.banner.info { --bbg: var(--app-info-bg); --bline: var(--app-action); --bfg: var(--app-go-fg); }
+
+</style>
+
+<main class="wrap">
+  <header class="console">
+    <div class="console-head">
+      <div>
+        <h1>portunnel 列表原型</h1>
+        <p>四种列表形态共用同一份示例数据、同一套搜索和筛选,只有主体区域不同。示例数据按真实形态构造:7 个项目、15 条隧道、2 种环境,其中 9 条已连接、1 条连接中、2 条失败、3 条未连接。</p>
+      </div>
+      <div class="console-tools">
+        <button type="button" class="tbtn" id="demo-picker">标签选择器演示</button>
+        <button type="button" class="tbtn" id="reset">重置数据</button>
+      </div>
+    </div>
+    <div class="seg" role="group" aria-label="列表形态">
+      <button type="button" data-view="A" aria-pressed="false"><span class="key">A</span>紧凑表格</button>
+      <button type="button" data-view="B" aria-pressed="false"><span class="key">B</span>项目面板<span class="rec">推荐</span></button>
+      <button type="button" data-view="C" aria-pressed="false"><span class="key">C</span>隧道卡片</button>
+      <button type="button" data-view="D" aria-pressed="false"><span class="key">D</span>主从三栏</button>
+    </div>
+    <section class="notes" id="notes" aria-label="当前形态说明"></section>
+  </header>
+
+  <div class="stage-wrap">
+    <p class="canvas-meta">画布对应应用默认窗口 1100 × 700。把浏览器拖窄,可以看到窄窗口下各形态的表现。</p>
+    <div class="stage" id="stage">
+      <header class="appbar">
+        <div class="brand">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v5a5 5 0 0 1-10 0z"/><path d="M12 17v4"/></svg>
+          <span>portunnel</span>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn" data-act="stub" data-name="导出">导出</button>
+          <button type="button" class="btn" data-act="stub" data-name="导入">导入</button>
+          <button type="button" class="btn" data-act="reconnect-all">全部重连</button>
+          <button type="button" class="btn" data-act="stub" data-name="设置">设置</button>
+          <button type="button" class="btn primary" data-act="add">新增隧道</button>
+        </div>
+      </header>
+      <div id="banners"></div>
+      <div id="view"></div>
+      <div id="overlay-root"></div>
+      <div id="pop-root"></div>
+    </div>
+  </div>
+
+  <details class="compare">
+    <summary>四种形态对比</summary>
+    <div class="tw">
+      <table>
+        <thead><tr><th>维度</th><th>A 紧凑表格</th><th>B 项目面板</th><th>C 隧道卡片</th><th>D 主从三栏</th></tr></thead>
+        <tbody>
+          <tr><td>状态巡检(一眼找出问题)</td><td>中</td><td class="good">强</td><td class="good">强</td><td>中</td></tr>
+          <tr><td>信息密度</td><td class="good">强</td><td class="good">强</td><td>弱</td><td>中</td></tr>
+          <tr><td>纵向对比(端口、目标)</td><td class="good">强</td><td>中</td><td>弱</td><td>中</td></tr>
+          <tr><td>连接、断开效率(含批量)</td><td>中</td><td class="good">强</td><td>中</td><td>中</td></tr>
+          <tr><td>多选标签契合度</td><td>中</td><td class="good">强</td><td class="good">强</td><td class="good">强</td></tr>
+          <tr><td>扩展到几十上百条</td><td class="good">强</td><td>中</td><td>中</td><td class="good">强</td></tr>
+          <tr><td>改动量与回归风险</td><td>小</td><td>中</td><td>大</td><td>最大</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+</main>
+<script>
+(function () {
+  "use strict";
+
+  /* ── seed data, shaped like the real config: 7 projects, 15 tunnels, 2 environments ── */
+  const PALETTE = ["#a78bfa", "#2dd4bf", "#f472b6", "#818cf8", "#e879f9", "#5eead4", "#c084fc", "#38bdf8", "#f9a8d4", "#67e8f9", "#f0abfc", "#d8b4fe"];
+  const P = "project:", E = "env:";
+  const SEED_LABELS = {};
+  [["订单中心", "#a78bfa"], ["支付网关", "#2dd4bf"], ["用户中心", "#f472b6"], ["数据平台", "#818cf8"],
+   ["消息队列", "#e879f9"], ["风控引擎", "#5eead4"], ["运营后台", "#c084fc"]]
+    .forEach(p => { SEED_LABELS[P + p[0]] = p[1]; });
+  SEED_LABELS[E + "DEV"] = "#60a5fa";
+  SEED_LABELS[E + "TEST"] = "#f9a8d4";
+  [["db", "#67e8f9"], ["cache", "#f0abfc"], ["常用", "#d8b4fe"], ["临时", "#93c5fd"]]
+    .forEach(p => { SEED_LABELS[p[0]] = p[1]; });
+  const SEED_ORDER = ["订单中心", "支付网关", "用户中心", "数据平台", "消息队列", "风控引擎", "运营后台"].map(n => P + n);
+
+  const JA = "jumper-a.corp.example", JB = "jumper-b.corp.example";
+  // state: connected | connecting | failed | disconnected
+  const T = (id, name, proj, env, jump, local, host, port, state, tags, reason) => ({
+    id, name, labels: [P + proj, E + env].concat(tags || []),
+    jump: { user: "dev", host: jump, port: 22 },
+    fwd: { local, host, port },
+    state: state || "disconnected", reason: reason || null,
+  });
+  const SEED_TUNNELS = [
+    T("t01", "订单库", "订单中心", "DEV", JA, 15432, "pg-order-dev.internal", 5432, "connected", ["db"]),
+    T("t02", "订单 API", "订单中心", "DEV", JA, 18080, "order-api-dev.internal", 8080, "connected", ["常用"]),
+    T("t03", "订单 Redis", "订单中心", "DEV", JA, 16379, "redis-order-dev.internal", 6379, "disconnected", ["cache"]),
+    T("t04", "支付库", "支付网关", "DEV", JB, 25432, "pg-pay-dev.internal", 5432, "connected", ["db"]),
+    T("t05", "支付回调", "支付网关", "DEV", JB, 28081, "pay-callback-dev.internal", 8081, "failed", [], "跳板机认证失败:用户名或密码错误"),
+    T("t06", "用户库", "用户中心", "TEST", JA, 35432, "pg-user-test.internal", 5432, "connected", ["db"]),
+    T("t07", "用户服务", "用户中心", "TEST", JA, 38082, "user-svc-test.internal", 8080, "disconnected", ["临时"]),
+    T("t08", "ClickHouse", "数据平台", "DEV", JA, 19000, "ck-dev.internal", 9000, "connected", ["db"]),
+    T("t09", "Kafka", "数据平台", "DEV", JB, 19092, "kafka-dev.internal", 9092, "connecting"),
+    T("t10", "RabbitMQ 管理台", "消息队列", "DEV", JA, 15672, "rabbitmq-dev.internal", 15672, "connected", ["cache"]),
+    T("t11", "核心交换机", "消息队列", "DEV", JA, 25672, "rabbit-core-dev.internal", 5672, "connected"),
+    T("t12", "风控库", "风控引擎", "DEV", JA, 45432, "pg-risk-dev.internal", 5432, "failed", ["db"], "连接超时:15 秒内跳板机无响应"),
+    T("t13", "风控规则", "风控引擎", "DEV", JA, 48083, "risk-rule-dev.internal", 8083, "disconnected"),
+    T("t14", "运营库", "运营后台", "TEST", JA, 55432, "pg-ops-test.internal", 5432, "connected", ["db"]),
+    T("t15", "运营前端", "运营后台", "TEST", JA, 5300, "ops-web-test.internal", 3000, "connected", ["常用"]),
+  ];
+
+  const ST = {
+    connected: { label: "已连接", color: "--app-ok" },
+    connecting: { label: "连接中", color: "--app-warn" },
+    failed: { label: "失败", color: "--app-bad" },
+    disconnected: { label: "未连接", color: "--app-mute" },
+  };
+  const FILTERS = [
+    ["all", "全部", "--app-muted"], ["connected", "已连接", "--app-ok"], ["connecting", "连接中", "--app-warn"],
+    ["failed", "失败", "--app-bad"], ["disconnected", "未连接", "--app-muted"],
+  ];
+  const FACETS = [["project", "项目"], ["env", "环境"], ["tag", "标签"]];
+
+  /* ── state ─────────────────────────────────────────────────────────────────────── */
+  const UNGROUPED = "\u0000none";
+  let S, tokens = {}, dragKey = null;
+  const seedState = () => ({
+    view: "B", query: "", sf: "all",
+    lf: { project: [], env: [], tag: [] },
+    collapsed: [], order: SEED_ORDER.slice(),
+    selected: null, sideOpen: false,
+    tunnels: SEED_TUNNELS.map(t => ({
+      id: t.id, name: t.name, labels: t.labels.slice(),
+      jump: Object.assign({}, t.jump), fwd: Object.assign({}, t.fwd), state: t.state, reason: t.reason,
+    })),
+    labels: Object.assign({}, SEED_LABELS),
+    confirmId: null, menu: null, editor: null, banners: [], seq: 0,
+  });
+  S = seedState();
+
+  const stage = document.getElementById("stage");
+  const viewEl = document.getElementById("view");
+  const bannersEl = document.getElementById("banners");
+  const overlayEl = document.getElementById("overlay-root");
+  const popEl = document.getElementById("pop-root");
+
+  /* ── helpers ───────────────────────────────────────────────────────────────────── */
+  const $ = (sel, root) => (root || stage).querySelector(sel);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const facetOf = n => (n.indexOf(P) === 0 ? "project" : n.indexOf(E) === 0 ? "env" : "tag");
+  const short = n => n.replace(/^(project|env):/, "");
+  const byId = id => S.tunnels.find(t => t.id === id) || null;
+  const colorOf = n => S.labels[n] || "#9ca3af";
+  const projectOf = t => t.labels.find(n => facetOf(n) === "project") || null;
+  const envOf = t => t.labels.find(n => facetOf(n) === "env") || "￿";
+  const otherLabels = t => t.labels.filter(n => facetOf(n) !== "project");
+  const rgba = (hex, a) => {
+    const n = parseInt(hex.slice(1), 16);
+    return "rgba(" + (n >> 16 & 255) + ", " + (n >> 8 & 255) + ", " + (n & 255) + ", " + a + ")";
+  };
+  const allocColor = () => {
+    const used = new Set(Object.values(S.labels));
+    return PALETTE.find(c => !used.has(c)) || PALETTE[Object.keys(S.labels).length % PALETTE.length];
+  };
+  const rank = key => {
+    if (key === UNGROUPED) return 1e9;
+    const i = S.order.indexOf(key);
+    return i === -1 ? 1e8 : i;
+  };
+  const labelSel = () => S.lf.project.concat(S.lf.env, S.lf.tag);
+  const isFiltering = () => S.query.trim() !== "" || S.sf !== "all" || labelSel().length > 0;
+  const isCollapsed = key => !isFiltering() && S.collapsed.indexOf(key) !== -1;
+
+  function matches(t) {
+    if (S.sf !== "all" && t.state !== S.sf) return false;
+    for (const f of ["project", "env", "tag"]) {
+      const sel = S.lf[f];
+      if (sel.length && !t.labels.some(n => facetOf(n) === f && sel.indexOf(n) !== -1)) return false;
+    }
+    const q = S.query.trim().toLowerCase();
+    if (!q) return true;
+    const hay = [t.name].concat(t.labels.map(short), [t.jump.user, t.jump.host, String(t.fwd.local), t.fwd.host, String(t.fwd.port)])
+      .join("\n").toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }
+  const stateCounts = () => {
+    const c = { all: S.tunnels.length, connected: 0, connecting: 0, failed: 0, disconnected: 0 };
+    S.tunnels.forEach(t => { c[t.state]++; });
+    return c;
+  };
+  const groupsOf = list => {
+    const map = new Map();
+    list.forEach(t => {
+      const k = projectOf(t) || UNGROUPED;
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(t);
+    });
+    return Array.from(map.keys())
+      .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+      .map(k => ({
+        key: k,
+        items: map.get(k).sort((a, b) => envOf(a).localeCompare(envOf(b)) || a.name.localeCompare(b.name, "zh")),
+      }));
+  };
+
+  /* ── shared fragments ──────────────────────────────────────────────────────────── */
+  function chip(n, o) {
+    o = o || {};
+    const c = colorOf(n), on = !!o.on;
+    const style = "--c:" + c + ";--cb:" + rgba(c, .42) + ";--cg:" + rgba(c, on ? .26 : .13);
+    const inner = (o.dot ? '<span class="cdot"></span>' : "") + '<span class="ct">' + esc(o.text || short(n)) + "</span>";
+    const cls = "chip" + (on ? " on" : "");
+    if (o.static) return '<span class="' + cls + '" style="' + style + '" title="' + esc(n) + '">' + inner + "</span>";
+    return '<button type="button" class="' + cls + '" style="' + style + '" data-act="label" data-label="' + esc(n) +
+      '" aria-pressed="' + on + '" title="按这个标签筛选">' + inner + "</button>";
+  }
+  const UNGROUPED_CHIP = '<span class="chip" style="--c:#9ca3af;--cb:rgba(156,163,175,.42);--cg:rgba(156,163,175,.13)"><span class="ct">未分组</span></span>';
+  function summary(items) {
+    const c = { connected: 0, connecting: 0, failed: 0, disconnected: 0 };
+    items.forEach(t => { c[t.state]++; });
+    const tone = c.failed ? "failed" : c.connecting ? "connecting" : c.connected ? "connected" : "disconnected";
+    return { c, tone };
+  }
+  const gsum = items => {
+    const { c, tone } = summary(items);
+    return '<span class="gsum"><span class="dot ' + tone + '"></span><b>' + c.connected + "</b>/" + items.length + " 已连接" +
+      (c.failed ? ' · <span class="bad">' + c.failed + " 失败</span>" : "") +
+      (c.connecting ? ' · <span class="sub">' + c.connecting + " 连接中</span>" : "") + "</span>";
+  };
+  const groupAction = (items, key) => {
+    const doIt = items.some(t => t.state === "connected" || t.state === "connecting") ? "disconnect" : "connect";
+    return '<button type="button" class="btn" data-act="group-all" data-do="' + doIt + '" data-key="' + esc(key) + '">' +
+      (doIt === "disconnect" ? "全部断开" : "全部连接") + "</button>";
+  };
+  const gheadInner = g =>
+    '<span class="grip" title="拖动调整项目顺序">⠿</span><span class="caret">' + (isCollapsed(g.key) ? "▸" : "▾") + "</span>" +
+    (g.key === UNGROUPED ? UNGROUPED_CHIP : chip(g.key, { static: true })) +
+    gsum(g.items) + '<span class="spacer"></span>' + groupAction(g.items, g.key);
+  function mainBtn(t) {
+    if (S.confirmId === t.id) {
+      return '<span class="rops"><button type="button" class="btn danger" data-act="delete" data-id="' + t.id + '">确认删除</button>' +
+        '<button type="button" class="btn" data-act="unconfirm">取消</button></span>';
+    }
+    const b = { connected: ["disconnect", "断开", ""], connecting: ["cancel", "取消", ""], failed: ["retry", "重试", "retry"], disconnected: ["connect", "连接", "go"] }[t.state];
+    return '<span class="rops"><button type="button" class="btn main ' + b[2] + '" data-act="' + b[0] + '" data-id="' + t.id + '">' + b[1] + "</button>" +
+      '<button type="button" class="iconbtn" data-act="menu" data-id="' + t.id + '" aria-label="' + esc(t.name) + ' 的更多操作" aria-haspopup="menu" aria-expanded="' +
+      (S.menu === t.id) + '">⋯</button></span>';
+  }
+  const route = t =>
+    '<span class="route" title="' + esc(t.fwd.host) + ":" + t.fwd.port + '"><span class="pt">:' + t.fwd.local + '</span> <span class="arr">→</span> ' +
+    esc(t.fwd.host) + ":" + t.fwd.port + "</span>";
+  // `bare` leaves out the status line: view A shows the failure reason on its own row.
+  const nameCell = (t, bare) => {
+    const extra = bare ? "" : t.state === "failed" && t.reason
+      ? '<span class="reason">' + esc(t.reason) + "</span>"
+      : t.state === "connecting" ? '<span class="sub">正在连接…</span>' : "";
+    return '<span class="tname">' + esc(t.name) + extra + "</span>";
+  };
+  const tagChips = t => otherLabels(t).map(n => chip(n, { on: S.lf[facetOf(n)].indexOf(n) !== -1 })).join("");
+  /* ── rendering ────────────────────────────────────────────────────────────────── */
+  const searchBox = () =>
+    '<input type="text" class="search" id="q" placeholder="搜索名称、标签、主机或端口" value="' + esc(S.query) + '" aria-label="搜索隧道">';
+  const anyExpanded = () => groupsOf(S.tunnels).some(g => S.collapsed.indexOf(g.key) === -1);
+  function labelFilterBar() {
+    const sel = labelSel();
+    if (!sel.length) return "";
+    const name = n => (facetOf(n) === "project" ? "项目:" : facetOf(n) === "env" ? "环境:" : "") + short(n);
+    return '<span class="lfbar"><span>筛选</span>' + sel.map(n => chip(n, { on: true, text: name(n) + " ✕" })).join("") +
+      '<button type="button" class="fchip" data-act="clear-labels" style="--fc:var(--app-muted)">清除</button></span>';
+  }
+  function chipsHTML() {
+    const c = stateCounts();
+    return FILTERS.map(f =>
+      '<button type="button" class="fchip" data-act="state" data-state="' + f[0] + '" aria-pressed="' + (S.sf === f[0]) +
+      '" style="--fc:var(' + f[2] + ')">' + f[1] + ' <span class="n">' + c[f[0]] + "</span></button>").join("") +
+      '<button type="button" class="fchip" data-act="collapse-toggle" style="--fc:var(--app-muted)">' +
+      (anyExpanded() ? "全部折叠" : "全部展开") + "</button>" + labelFilterBar();
+  }
+  function shellHTML() {
+    if (S.view === "D") {
+      return '<div class="tricols"><aside class="side' + (S.sideOpen ? " open" : "") + '" id="side" aria-label="筛选"></aside>' +
+        '<div class="mid"><div class="toolbar midbar"><button type="button" class="btn side-toggle" data-act="side-toggle" aria-expanded="' +
+        S.sideOpen + '">筛选</button>' + searchBox() + "</div>" +
+        '<div class="scroller"><div id="list"></div></div></div><aside class="detail" id="detail" aria-label="隧道详情"></aside></div>';
+    }
+    return '<div class="scroller"><div class="toolbar">' + searchBox() + '<div id="chips"></div></div><div id="list"></div></div>';
+  }
+
+  /* view A: compact table */
+  const tableOpen = () =>
+    '<table class="tbl"><colgroup><col class="c-state"><col><col class="c-env"><col class="c-local"><col class="c-target"><col class="c-jump"><col class="c-ops"></colgroup>' +
+    '<thead><tr><th class="c-state">状态</th><th>名称</th><th class="c-env">环境</th><th class="c-local">本地端口</th><th class="c-target">目标</th>' +
+    '<th class="c-jump">跳板机</th><th class="c-ops">操作</th></tr></thead>';
+  function rowA(t, withProject) {
+    const failed = t.state === "failed";
+    const proj = projectOf(t);
+    const envs = t.labels.filter(n => facetOf(n) === "env").map(n => chip(n, { on: S.lf.env.indexOf(n) !== -1 })).join("");
+    return '<tr class="trow' + (failed ? " is-failed" : "") + '" style="--sc:var(' + ST[t.state].color + ')">' +
+      '<td class="c-state"><span class="st"><span class="dot ' + t.state + '"></span><span class="lbl">' + ST[t.state].label + "</span></span></td>" +
+      '<td><span class="ncell">' + (withProject && proj ? chip(proj) : "") + nameCell(t, true) + "</span></td>" +
+      '<td class="c-env">' + (envs || '<span class="dash">—</span>') + "</td>" +
+      '<td class="c-local mono">:' + t.fwd.local + "</td>" +
+      '<td class="c-target mono">' + esc(t.fwd.host) + ":" + t.fwd.port + "</td>" +
+      '<td class="c-jump mono dim">' + esc(t.jump.host) + "</td>" +
+      '<td class="c-ops">' + mainBtn(t) + "</td></tr>" +
+      (failed && t.reason ? '<tr class="rrow is-failed"><td colspan="7"><span class="reason">⚠ ' + esc(t.reason) + "</span></td></tr>" : "");
+  }
+  const tableGrouped = groups => tableOpen() + "<tbody>" + groups.map(g =>
+    '<tr class="grow"><td colspan="7"><div class="ghead" data-act="toggle-group" data-key="' + esc(g.key) + '" draggable="true" data-drag="' +
+    esc(g.key) + '">' + gheadInner(g) + "</div></td></tr>" +
+    (isCollapsed(g.key) ? "" : g.items.map(t => rowA(t, false)).join(""))).join("") + "</tbody></table>";
+  const tableFlat = all => tableOpen() + "<tbody>" + all
+    .sort((a, b) => rank(projectOf(a) || UNGROUPED) - rank(projectOf(b) || UNGROUPED) || envOf(a).localeCompare(envOf(b)) || a.name.localeCompare(b.name, "zh"))
+    .map(t => rowA(t, true)).join("") + "</tbody></table>";
+
+  /* view B: project panels */
+  function panelB(g) {
+    const col = isCollapsed(g.key);
+    const tone = summary(g.items).tone;
+    const jumps = Array.from(new Set(g.items.map(t => t.jump.host)));
+    return '<section class="panel" style="--sc:var(' + ST[tone].color + ')">' +
+      '<div class="phead" data-act="toggle-group" data-key="' + esc(g.key) + '" draggable="true" data-drag="' + esc(g.key) + '">' + gheadInner(g) + "</div>" +
+      (col ? "" : '<div class="pbody">' + g.items.map(t => rowB(t, jumps[0])).join("") + "</div>" +
+        (jumps.length ? '<div class="pfoot">经 ' + esc(jumps.join(" / ")) + "</div>" : "")) +
+      "</section>";
+  }
+  const rowB = (t, mainJump) =>
+    '<div class="row" style="--sc:var(' + ST[t.state].color + ')"><span class="b-dot"><span class="dot ' + t.state + '"></span></span>' +
+    '<span class="b-name">' + nameCell(t) + '</span><span class="b-route">' + route(t) + "</span>" +
+    '<span class="b-tags">' + tagChips(t) +
+    (t.jump.host !== mainJump ? '<span class="jnote">经 ' + esc(t.jump.host.split(".")[0]) + "</span>" : "") + "</span>" +
+    '<span class="b-ops">' + mainBtn(t) + "</span></div>";
+
+  /* view C: tunnel cards */
+  function sectionC(g) {
+    return '<section class="sect">' +
+      '<div class="shead" data-act="toggle-group" data-key="' + esc(g.key) + '" draggable="true" data-drag="' + esc(g.key) + '">' + gheadInner(g) + "</div>" +
+      (isCollapsed(g.key) ? "" : '<div class="cards">' + g.items.map(cardC).join("") + "</div>") + "</section>";
+  }
+  const cardC = t =>
+    '<article class="card' + (t.state === "failed" ? " is-failed" : "") + '" style="--sc:var(' + ST[t.state].color + ')">' +
+    '<div class="card-top"><span class="badge ' + t.state + '"><span class="dot ' + t.state + '"></span>' + ST[t.state].label + "</span>" +
+    '<span class="ctags">' + tagChips(t) + "</span></div>" +
+    '<div class="tname">' + esc(t.name) + "</div>" + route(t) +
+    (t.state === "failed" && t.reason ? '<div class="creason">' + esc(t.reason) + "</div>" : "") +
+    mainBtn(t) + "</article>";
+
+  function listABC() {
+    if (!S.tunnels.length) return '<div class="empty">还没有隧道。点右上角「新增隧道」添加。</div>';
+    const all = S.tunnels.filter(matches);
+    if (!all.length) return '<div class="empty">没有匹配的隧道。</div>';
+    const groups = groupsOf(all);
+    if (S.view === "A") return isFiltering() ? tableFlat(all) : tableGrouped(groups);
+    if (S.view === "B") return '<div class="panels">' + groups.map(panelB).join("") + "</div>";
+    return '<div class="sections">' + groups.map(sectionC).join("") + "</div>";
+  }
+
+  /* view D: sidebar + list + detail */
+  function facetBlock(f, title) {
+    const names = Object.keys(S.labels).filter(n => facetOf(n) === f)
+      .sort((a, b) => (f === "project" ? rank(a) - rank(b) : a.localeCompare(b, "zh")));
+    if (!names.length) return "";
+    return "<div><h3>" + title + '</h3><div class="grp">' + names.map(n => {
+      const c = colorOf(n), on = S.lf[f].indexOf(n) !== -1;
+      return '<button type="button" class="note-row" data-act="label" data-label="' + esc(n) + '" aria-pressed="' + on +
+        '" style="--cg:' + rgba(c, on ? .3 : 0) + '"><span class="sdot" style="background:' + c + '"></span><span class="nm">' + esc(short(n)) +
+        '</span><span class="cnt">' + S.tunnels.filter(t => t.labels.indexOf(n) !== -1).length + "</span></button>";
+    }).join("") + "</div></div>";
+  }
+  function sideHTML() {
+    const c = stateCounts();
+    return "<div><h3>状态</h3><div class=\"grp\">" + FILTERS.map(f =>
+      '<button type="button" class="note-row" data-act="state" data-state="' + f[0] + '" aria-pressed="' + (S.sf === f[0]) +
+      '"><span class="sdot" style="background:var(' + f[2] + ')"></span><span class="nm">' + f[1] + '</span><span class="cnt">' + c[f[0]] +
+      "</span></button>").join("") + "</div></div>" + FACETS.map(f => facetBlock(f[0], f[1])).join("") +
+      (labelSel().length ? '<button type="button" class="btn clear" data-act="clear-labels">清除标签筛选</button>' : "");
+  }
+  function listD() {
+    const all = S.tunnels.filter(matches);
+    if (!all.length) return '<div class="empty">没有匹配的隧道。</div>';
+    return groupsOf(all).map(g => '<div class="mgroup">' + esc(g.key === UNGROUPED ? "未分组" : short(g.key)) + "</div>" + g.items.map(t =>
+      '<button type="button" class="mrow' + (t.state === "failed" ? " is-failed" : "") + '" data-act="select" data-id="' + t.id +
+      '" aria-current="' + (S.selected === t.id) + '" style="--sc:var(' + ST[t.state].color + ')">' +
+      '<span class="dot ' + t.state + '"></span><span class="mcell">' + nameCell(t) + route(t) + "</span>" +
+      '<span class="mstate ' + t.state + '">' + ST[t.state].label + "</span></button>").join("")).join("");
+  }
+  function detailHTML() {
+    const t = byId(S.selected);
+    if (!t || !matches(t)) return '<div class="dempty">选择一条隧道<br>查看详情和操作</div>';
+    const proj = projectOf(t);
+    const envs = t.labels.filter(n => facetOf(n) === "env").map(n => chip(n, { on: S.lf.env.indexOf(n) !== -1 })).join("");
+    const tags = t.labels.filter(n => facetOf(n) === "tag").map(n => chip(n, { on: S.lf.tag.indexOf(n) !== -1 })).join("");
+    return '<div class="dtop"><span class="badge ' + t.state + '"><span class="dot ' + t.state + '"></span>' + ST[t.state].label +
+      '</span><button type="button" class="btn dclose" data-act="unselect">关闭</button></div>' +
+      '<h2 class="dname">' + esc(t.name) + "</h2>" +
+      (t.state === "failed" && t.reason ? '<div class="dreason"><b>失败原因</b><br>' + esc(t.reason) +
+        '<br><span class="dim">检查跳板机密码,或点「重试」并在提示时选择记住密码。</span></div>' : "") +
+      '<dl class="specs"><dt>转发</dt><dd class="mono">:' + t.fwd.local + " → " + esc(t.fwd.host) + ":" + t.fwd.port + "</dd>" +
+      '<dt>跳板机</dt><dd class="mono">' + esc(t.jump.user) + "@" + esc(t.jump.host) + ":" + t.jump.port + "</dd>" +
+      "<dt>自动重连</dt><dd>已开启</dd></dl>" +
+      '<div class="dgroup"><span class="flabel">项目</span>' + (proj ? chip(proj, { on: S.lf.project.indexOf(proj) !== -1 }) : '<span class="dash">—</span>') + "</div>" +
+      '<div class="dgroup"><span class="flabel">环境</span>' + (envs || '<span class="dash">—</span>') + "</div>" +
+      '<div class="dgroup"><span class="flabel">标签</span>' + (tags || '<span class="dash">—</span>') + "</div>" +
+      '<div class="dops">' + mainBtn(t) + "</div>";
+  }
+
+  function fill() {
+    const chips = document.getElementById("chips");
+    if (chips) chips.innerHTML = chipsHTML();
+    const side = document.getElementById("side");
+    if (side) { side.innerHTML = sideHTML(); side.classList.toggle("open", S.sideOpen); }
+    const list = document.getElementById("list");
+    if (list) list.innerHTML = S.view === "D" ? listD() : listABC();
+    const det = document.getElementById("detail");
+    if (det) det.innerHTML = detailHTML();
+  }
+  function render() {
+    const prev = document.querySelector("#view .scroller");
+    const top = prev ? prev.scrollTop : 0;
+    // A simulated connect finishing must not steal focus from the search box.
+    const oldQ = document.getElementById("q");
+    const qFocused = oldQ && document.activeElement === oldQ;
+    const qPos = qFocused ? oldQ.selectionStart : 0;
+    viewEl.innerHTML = shellHTML();
+    fill();
+    const next = document.querySelector("#view .scroller");
+    if (next) next.scrollTop = top;
+    if (qFocused) {
+      const q = document.getElementById("q");
+      if (q) { q.focus(); try { q.setSelectionRange(qPos, qPos); } catch (err) { /* not selectable */ } }
+    }
+    renderBanners();
+  }
+  const renderBanners = () => {
+    bannersEl.innerHTML = S.banners.map(b => '<div class="banner ' + b.level + '" role="status"><span>' + esc(b.msg) +
+      '</span><button type="button" data-act="dismiss" data-id="' + b.id + '" aria-label="关闭提示">✕</button></div>').join("");
+  };
+  function banner(level, msg) {
+    const id = ++S.seq;
+    S.banners.push({ id, level, msg });
+    if (level === "success") {
+      setTimeout(() => { S.banners = S.banners.filter(b => b.id !== id); renderBanners(); }, 4000);
+    }
+    renderBanners();
+  }
+  /* ── actions ──────────────────────────────────────────────────────────────────── */
+  // Simulated connection: yellow for a moment, then green. A later stop or a newer
+  // attempt bumps the token so the pending timer can no longer change the state.
+  function start(t, delay) {
+    t.state = "connecting";
+    t.reason = null;
+    const tok = (tokens[t.id] || 0) + 1;
+    tokens[t.id] = tok;
+    setTimeout(() => {
+      if (tokens[t.id] !== tok || S.tunnels.indexOf(t) === -1 || t.state !== "connecting") return;
+      t.state = "connected";
+      render();
+    }, delay);
+  }
+  function stop(t) {
+    tokens[t.id] = (tokens[t.id] || 0) + 1;
+    t.state = "disconnected";
+    t.reason = null;
+  }
+  function doDelete(id) {
+    const t = byId(id);
+    if (!t) return;
+    S.tunnels = S.tunnels.filter(x => x.id !== id);
+    S.confirmId = null;
+    if (S.selected === id) S.selected = null;
+    banner("success", "已删除「" + t.name + "」");
+    render();
+  }
+  function copyCmd(t) {
+    if (!t) return;
+    const cmd = "ssh -L " + t.fwd.local + ":" + t.fwd.host + ":" + t.fwd.port + " " + t.jump.user + "@" + t.jump.host +
+      (t.jump.port !== 22 ? " -p " + t.jump.port : "");
+    const fail = () => banner("error", "复制失败,请手动输入命令");
+    try {
+      navigator.clipboard.writeText(cmd).then(() => banner("success", "已复制 SSH 命令"), fail);
+    } catch (err) { fail(); }
+  }
+  function toggleGroup(key) {
+    const i = S.collapsed.indexOf(key);
+    if (i === -1) S.collapsed.push(key); else S.collapsed.splice(i, 1);
+    fill();
+  }
+  function collapseToggle() {
+    const keys = groupsOf(S.tunnels.filter(matches)).map(g => g.key);
+    S.collapsed = anyExpanded()
+      ? Array.from(new Set(S.collapsed.concat(keys)))
+      : S.collapsed.filter(k => keys.indexOf(k) === -1);
+    fill();
+  }
+  function toggleLabel(n) {
+    const f = facetOf(n), i = S.lf[f].indexOf(n);
+    if (i === -1) S.lf[f].push(n); else S.lf[f].splice(i, 1);
+    fill();
+  }
+  function moveGroup(from, to) {
+    if (from === to) return;
+    const keys = groupsOf(S.tunnels).map(g => g.key).filter(k => k !== from);
+    keys.splice(keys.indexOf(to), 0, from);
+    S.order = keys.filter(k => k !== UNGROUPED);
+    render();
+  }
+
+  /* ── floating layers: row menu, label picker ─────────────────────────────────── */
+  const closeFloat = () => {
+    S.menu = null;
+    popEl.innerHTML = "";
+    if (S.editor && S.editor.picker) { S.editor.picker = null; syncLP(); }
+  };
+  const MENU = [["m-reconnect", "重连", ""], ["m-edit", "编辑", ""], ["m-copy", "复制 SSH 命令", ""], ["m-delete", "删除", "danger"]];
+  function place(el, anchor, align) {
+    const sr = stage.getBoundingClientRect(), r = anchor.getBoundingClientRect();
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let left = align === "right" ? r.right - sr.left - w : r.left - sr.left;
+    left = Math.max(8, Math.min(left, sr.width - w - 8));
+    let top = r.bottom - sr.top + 4;
+    if (top + h > sr.height - 8) top = Math.max(8, r.top - sr.top - h - 4);
+    el.style.left = left + "px";
+    el.style.top = top + "px";
+  }
+  function toggleMenu(id) {
+    if (S.menu === id) { closeFloat(); fill(); return; }
+    if (S.editor && S.editor.picker) { S.editor.picker = null; syncLP(); }
+    S.menu = id;
+    fill();
+    // view D keeps the button in the detail pane, so take the last match
+    const anchors = stage.querySelectorAll('[data-act="menu"][data-id="' + id + '"]');
+    const anchor = anchors[anchors.length - 1];
+    if (!anchor) { S.menu = null; return; }
+    popEl.innerHTML = '<div class="menu" role="menu">' + MENU.map(m =>
+      '<button type="button" role="menuitem" data-act="' + m[0] + '" data-id="' + id + '" class="' + m[2] + '">' + m[1] + "</button>").join("") + "</div>";
+    place(popEl.firstElementChild, anchor, "right");
+  }
+
+  /* ── event dispatch ───────────────────────────────────────────────────────────── */
+  function run(act, el) {
+    const id = el.dataset.id;
+    switch (act) {
+      case "state": S.sf = el.dataset.state; fill(); break;
+      case "label": toggleLabel(el.dataset.label); break;
+      case "clear-labels": S.lf = { project: [], env: [], tag: [] }; fill(); break;
+      case "collapse-toggle": collapseToggle(); break;
+      case "toggle-group": toggleGroup(el.dataset.key); break;
+      case "connect": case "retry": { const t = byId(id); if (t) start(t, 900); render(); break; }
+      case "cancel": case "disconnect": { const t = byId(id); if (t) stop(t); render(); break; }
+      case "group-all": {
+        const items = S.tunnels.filter(t => (projectOf(t) || UNGROUPED) === el.dataset.key);
+        let i = 0;
+        items.forEach(t => {
+          const live = t.state === "connected" || t.state === "connecting";
+          if (el.dataset.do === "connect") { if (!live) start(t, 900 + i++ * 150); } else if (live) stop(t);
+        });
+        render();
+        break;
+      }
+      case "reconnect-all": S.tunnels.forEach((t, i) => start(t, 900 + i * 120)); render(); break;
+      case "menu": toggleMenu(id); break;
+      case "m-reconnect": { const t = byId(id); if (t) start(t, 900); closeFloat(); render(); break; }
+      case "m-edit": closeFloat(); openEditor(id); break;
+      case "m-copy": copyCmd(byId(id)); closeFloat(); fill(); break;
+      case "m-delete": S.confirmId = id; closeFloat(); render(); break;
+      case "delete": doDelete(id); break;
+      case "unconfirm": S.confirmId = null; render(); break;
+      case "add": openEditor(null); break;
+      case "stub": banner("info", "原型里没有实现「" + el.dataset.name + "」"); break;
+      case "dismiss": S.banners = S.banners.filter(b => String(b.id) !== id); renderBanners(); break;
+      case "select": S.selected = id; S.sideOpen = false; fill(); break;
+      case "unselect": S.selected = null; fill(); break;
+      case "side-toggle": S.sideOpen = !S.sideOpen; fill(); break;
+      case "lp-open": openPicker(el.dataset.facet); break;
+      case "pick": pick(el.dataset.label); break;
+      case "create": createLabel(); break;
+      case "editor-cancel": closeEditor(); break;
+      case "editor-save": saveEditor(); break;
+      default: break;
+    }
+  }
+
+  stage.addEventListener("click", e => {
+    if (e.target.closest("#pop-root")) {
+      const item = e.target.closest("[data-act]");
+      if (item) run(item.dataset.act, item);
+      return;
+    }
+    const el = e.target.closest("[data-act]");
+    const act = el ? el.dataset.act : null;
+    const closedFacet = S.editor && S.editor.picker ? S.editor.picker.f : null;
+    let floated = false;
+    if (S.menu && act !== "menu") { S.menu = null; floated = true; }
+    if (closedFacet) { S.editor.picker = null; floated = true; }
+    if (floated) popEl.innerHTML = "";
+    // Clicking the field whose picker is open toggles it closed.
+    if (act === "lp-open" && el.dataset.facet === closedFacet) { syncLP(); return; }
+    if (act) run(act, el);
+    else {
+      if (S.editor) syncLP();
+      if (floated) fill();
+    }
+  });
+
+  stage.addEventListener("input", e => {
+    const t = e.target;
+    if (t.id === "q") { S.query = t.value; fill(); return; }
+    if (t.id === "pop-q" && S.editor && S.editor.picker) {
+      S.editor.picker.q = t.value;
+      S.editor.picker.hi = 0;
+      renderPickerList();
+      return;
+    }
+    if (t.dataset.f && S.editor) {
+      S.editor.form[t.dataset.f] = t.value;
+      t.removeAttribute("aria-invalid");
+    }
+  });
+
+  stage.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      if (S.menu) { closeFloat(); fill(); }
+      else if (S.editor && S.editor.picker) closePicker();
+      else if (S.editor) closeEditor();
+      else if (S.sideOpen) { S.sideOpen = false; fill(); }
+      return;
+    }
+    if (e.target.id === "f-name" && e.key === "Enter" && !e.isComposing && S.editor) { saveEditor(); return; }
+    if (e.target.id !== "pop-q" || !S.editor || !S.editor.picker || e.isComposing) return;
+    const pk = S.editor.picker;
+    const n = stage.querySelectorAll("#pop .pitem").length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!n) return;
+      pk.hi = (pk.hi + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+      renderPickerList();
+      const cur = $("#pop .pitem.hi");
+      if (cur) cur.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const cur = $("#pop .pitem.hi") || $("#pop .pitem");
+      if (cur) cur.click();
+    }
+  });
+
+  // Project order: drag a group head onto another one.
+  stage.addEventListener("dragstart", e => {
+    const g = e.target.closest("[data-drag]");
+    if (!g) return;
+    dragKey = g.dataset.drag;
+    g.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", dragKey);
+  });
+  stage.addEventListener("dragover", e => {
+    const g = e.target.closest("[data-drag]");
+    if (!g || !dragKey) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (g.dataset.drag !== dragKey) g.classList.add("drag-over");
+  });
+  stage.addEventListener("dragleave", e => {
+    const g = e.target.closest("[data-drag]");
+    if (g) g.classList.remove("drag-over");
+  });
+  stage.addEventListener("drop", e => {
+    const g = e.target.closest("[data-drag]");
+    if (!g || !dragKey) return;
+    e.preventDefault();
+    const from = dragKey, to = g.dataset.drag;
+    dragKey = null;
+    moveGroup(from, to);
+  });
+  stage.addEventListener("dragend", () => {
+    dragKey = null;
+    stage.querySelectorAll(".dragging, .drag-over").forEach(el => el.classList.remove("dragging", "drag-over"));
+  });
+
+  overlayEl.addEventListener("scroll", () => { if (S.editor && S.editor.picker) positionPop(); }, true);
+  window.addEventListener("resize", () => {
+    if (S.menu) { closeFloat(); fill(); } else if (S.editor && S.editor.picker) positionPop();
+  });
+  /* ── editor modal with GitHub-style label pickers ────────────────────────────── */
+  const FNAME = { project: "项目", env: "环境", tag: "标签" };
+  function openEditor(id) {
+    const t = id ? byId(id) : null;
+    const one = f => (t ? t.labels.find(n => facetOf(n) === f) || null : null);
+    S.editor = {
+      id: t ? t.id : null,
+      picker: null,
+      err: {},
+      form: t
+        ? {
+          name: t.name, jump: t.jump.user + "@" + t.jump.host + (t.jump.port !== 22 ? ":" + t.jump.port : ""),
+          local: String(t.fwd.local), target: t.fwd.host + ":" + t.fwd.port,
+          project: one("project"), env: one("env"), tags: t.labels.filter(n => facetOf(n) === "tag"),
+        }
+        : { name: "", jump: "dev@" + JA, local: "", target: "", project: null, env: null, tags: [] },
+    };
+    S.confirmId = null;
+    renderEditor();
+    const first = $("#f-name");
+    if (first) first.focus();
+  }
+  const lpField = f => {
+    const fm = S.editor.form;
+    const names = f === "tag" ? fm.tags : fm[f] ? [fm[f]] : [];
+    const open = !!(S.editor.picker && S.editor.picker.f === f);
+    return '<button type="button" class="lp" id="lp-' + f + '" data-act="lp-open" data-facet="' + f +
+      '" aria-haspopup="listbox" aria-expanded="' + open + '" aria-labelledby="l-' + f + '">' +
+      names.map(n => chip(n, { static: true, dot: true })).join("") +
+      '<span class="add">' + (names.length ? "+" : "选择…") + '</span><span class="caret2">▾</span></button>';
+  };
+  const field = (key, label, ph) => {
+    const bad = S.editor.err[key];
+    return '<div class="field"><label class="flabel" for="f-' + key + '">' + label + '</label><input type="text" id="f-' + key +
+      '" data-f="' + key + '" value="' + esc(S.editor.form[key]) + '" placeholder="' + ph + '"' +
+      (bad ? ' aria-invalid="true"' : "") + ">" + (bad ? '<span class="ferr">' + esc(bad) + "</span>" : "") + "</div>";
+  };
+  const editorHTML = () => {
+    const editing = !!S.editor.id;
+    return '<div class="ovl"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="ed-title">' +
+      '<h2 id="ed-title">' + (editing ? "编辑隧道" : "新增隧道") + "</h2>" +
+      '<div class="modal-body"><div class="fgrid">' +
+      '<div class="frow">' + field("jump", "跳板机", "用户名@主机") + field("local", "本地端口", "15432") + "</div>" +
+      field("target", "转发目标", "主机:端口") +
+      field("name", "名称", "例如:订单库") +
+      FACETS.map(f => '<div class="field"><span class="flabel" id="l-' + f[0] + '">' + f[1] + "</span>" + lpField(f[0]) + "</div>").join("") +
+      '<p class="fnote">项目、环境、标签在数据里是同一种东西(标签)。项目和环境每条隧道各取一个值,选新的会替换原来的;标签可以取多个。输入新名字后回车即可新建。</p>' +
+      "</div>" +
+      '<footer><button type="button" class="btn" data-act="editor-cancel">取消</button>' +
+      '<button type="button" class="btn primary" data-act="editor-save">保存</button></footer>' +
+      "</div></div></div>";
+  };
+  function renderEditor() {
+    const sc = $(".modal-body", overlayEl);
+    const top = sc ? sc.scrollTop : 0;
+    overlayEl.innerHTML = S.editor ? editorHTML() : "";
+    const next = $(".modal-body", overlayEl);
+    if (next) next.scrollTop = top;
+  }
+  function closeEditor() {
+    S.editor = null;
+    popEl.innerHTML = "";
+    overlayEl.innerHTML = "";
+  }
+  // Redraw only the three label fields, so the text inputs keep their focus and caret.
+  function syncLP() {
+    if (!S.editor) return;
+    FACETS.forEach(f => {
+      const old = document.getElementById("lp-" + f[0]);
+      if (!old) return;
+      const tmp = document.createElement("div");
+      tmp.innerHTML = lpField(f[0]);
+      old.replaceWith(tmp.firstElementChild);
+    });
+  }
+  function pickerItems() {
+    const pk = S.editor.picker, f = pk.f, fm = S.editor.form;
+    const raw = pk.q.trim();
+    const norm = f === "env" ? raw.toUpperCase() : raw;
+    const canon = raw ? (f === "tag" ? norm : (f === "project" ? P : E) + norm) : "";
+    const selected = f === "tag" ? fm.tags : fm[f] ? [fm[f]] : [];
+    const used = n => S.tunnels.reduce((k, t) => k + (t.labels.indexOf(n) !== -1 ? 1 : 0), 0);
+    // Most used first, so the picker reads like GitHub's recently used list
+    const all = Object.keys(S.labels).filter(n => facetOf(n) === f).sort((a, b) => used(b) - used(a) || a.localeCompare(b, "zh"));
+    const items = (raw ? all.filter(n => short(n).toLowerCase().includes(norm.toLowerCase())) : all)
+      .map(n => ({ kind: "pick", name: n, sel: selected.indexOf(n) !== -1 }));
+    if (canon && !S.labels.hasOwnProperty(canon)) items.push({ kind: "create", name: canon, text: norm });
+    return items;
+  }
+  const itemHTML = (it, i) => {
+    const hi = i === S.editor.picker.hi ? " hi" : "";
+    if (it.kind === "create") {
+      return '<button type="button" class="pitem create' + hi + '" role="option" data-act="create"><span aria-hidden="true">＋</span><span class="nm">新建「' +
+        esc(it.text) + "」</span></button>";
+    }
+    const c = colorOf(it.name);
+    return '<button type="button" class="pitem' + hi + '" role="option" data-act="pick" data-label="' + esc(it.name) + '" aria-selected="' + it.sel +
+      '" style="--c:' + c + ";--cg:" + rgba(c, .2) + ";--cgh:" + rgba(c, .34) + '"><span class="cdot" style="background:' + c +
+      '"></span><span class="nm">' + esc(short(it.name)) + '</span><span class="check">✓</span></button>';
+  };
+  const listHTML = () =>
+    pickerItems().map(itemHTML).join("") || '<div class="none">没有匹配的' + FNAME[S.editor.picker.f] + "</div>";
+  function openPicker(f) {
+    if (!S.editor) return;
+    S.menu = null;
+    S.editor.picker = { f, q: "", hi: 0 };
+    syncLP();
+    renderPicker();
+  }
+  function closePicker() {
+    if (!S.editor) return;
+    S.editor.picker = null;
+    popEl.innerHTML = "";
+    syncLP();
+  }
+  function renderPicker() {
+    const pk = S.editor && S.editor.picker;
+    if (!pk) { popEl.innerHTML = ""; return; }
+    popEl.innerHTML = '<div class="pop" id="pop"><input type="text" id="pop-q" placeholder="搜索或新建' + FNAME[pk.f] + '…" value="' + esc(pk.q) +
+      '" autocomplete="off" aria-label="搜索' + FNAME[pk.f] + '标签"><div class="pop-list" role="listbox" aria-label="' + FNAME[pk.f] + '">' + listHTML() +
+      "</div>" + '<div class="hint">' + (pk.f === "tag" ? "可多选,输入新名字回车新建" : "单选,选新的会替换原来的") + "</div></div>";
+    positionPop();
+    const q = $("#pop-q");
+    if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  }
+  const renderPickerList = () => {
+    const host = $("#pop .pop-list");
+    if (host) host.innerHTML = listHTML();
+    positionPop();
+  };
+  function positionPop() {
+    const pop = document.getElementById("pop");
+    const fld = S.editor && S.editor.picker ? document.getElementById("lp-" + S.editor.picker.f) : null;
+    if (!pop || !fld) return;
+    const sr = stage.getBoundingClientRect(), r = fld.getBoundingClientRect();
+    pop.style.left = (r.left - sr.left) + "px";
+    pop.style.width = r.width + "px";
+    let top = r.bottom - sr.top + 6;
+    if (top + pop.offsetHeight > sr.height - 8) top = Math.max(8, r.top - sr.top - pop.offsetHeight - 6);
+    pop.style.top = top + "px";
+  }
+  function pick(n) {
+    const pk = S.editor.picker, f = pk.f, fm = S.editor.form;
+    if (f === "tag") {
+      fm.tags = fm.tags.indexOf(n) === -1 ? fm.tags.concat(n) : fm.tags.filter(x => x !== n);
+      pk.hi = Math.max(0, pickerItems().findIndex(it => it.name === n));
+      syncLP();
+      renderPicker();
+    } else {
+      fm[f] = fm[f] === n ? null : n;
+      closePicker();
+    }
+  }
+  function createLabel() {
+    const pk = S.editor.picker, f = pk.f;
+    const raw = pk.q.trim();
+    if (!raw) return;
+    const name = f === "env" ? E + raw.toUpperCase() : f === "project" ? P + raw : raw;
+    if (!S.labels.hasOwnProperty(name)) S.labels[name] = allocColor();
+    if (f === "tag") {
+      if (S.editor.form.tags.indexOf(name) === -1) S.editor.form.tags.push(name);
+      pk.q = "";
+      pk.hi = 0;
+      syncLP();
+      renderPicker();
+    } else {
+      S.editor.form[f] = name;
+      closePicker();
+    }
+  }
+  function saveEditor() {
+    if (!S.editor) return;
+    const fm = S.editor.form, err = {};
+    const name = fm.name.trim();
+    const jm = fm.jump.trim().match(/^([^@\s]+)@([^@\s:]+)(?::(\d+))?$/);
+    const local = Number(fm.local.trim());
+    const tm = fm.target.trim().match(/^([^:\s]+):(\d+)$/);
+    if (!name) err.name = "请填写名称";
+    if (!jm) err.jump = "格式:用户名@主机[:端口]";
+    if (!fm.local.trim() || !Number.isInteger(local) || local < 1 || local > 65535) err.local = "请填 1 到 65535 的整数";
+    if (!tm || Number(tm[2]) < 1 || Number(tm[2]) > 65535) err.target = "格式:主机:端口";
+    S.editor.err = err;
+    if (Object.keys(err).length) { renderEditor(); return; }
+    const labels = [].concat(fm.project ? [fm.project] : [], fm.env ? [fm.env] : [], fm.tags);
+    const jump = { user: jm[1], host: jm[2], port: jm[3] ? Number(jm[3]) : 22 };
+    const fwd = { local, host: tm[1], port: Number(tm[2]) };
+    const cur = S.editor.id ? byId(S.editor.id) : null;
+    if (cur) {
+      cur.name = name;
+      cur.labels = labels;
+      cur.jump = jump;
+      cur.fwd = fwd;
+      banner("success", "已保存「" + name + "」");
+    } else {
+      S.tunnels.push({ id: "n" + ++S.seq, name, labels, jump, fwd, state: "disconnected", reason: null });
+      if (fm.project && S.order.indexOf(fm.project) === -1) S.order.push(fm.project);
+      banner("success", "已添加「" + name + "」");
+    }
+    closeEditor();
+    render();
+  }
+
+  /* ── prototype console ────────────────────────────────────────────────────────── */
+  const NOTES = {
+    A: {
+      title: "A 紧凑表格",
+      style: "数据库客户端式。整页只有一份吸顶表头,项目是表格流里的分组行,行高压到最低。失败原因单独占一行,紧跟在失败的隧道下面。",
+      try: ["滚动列表,看表头吸顶", "搜索 db 或点一个状态,看筛选后的平铺:行首会出现项目标签", "把浏览器拖窄,看次要列依次隐藏"],
+      pros: ["密度和纵向对比最强,端口、目标上下对齐", "和现在的列表心智连续", "改动和回归面最小"],
+      cons: ["项目层只是一行分隔条,放不下更多汇总", "窄窗口要隐藏次要列", "视觉上仍偏工程工具"],
+    },
+    B: {
+      title: "B 项目面板",
+      style: "控制台面板式。每个项目一张面板:面板头带状态汇总和批量操作,面板体是不带表头的紧凑行。行内不再重复项目标签,跳板机上提到面板底部。",
+      try: ["点「全部折叠」,剩下的就是一排项目健康卡", "点面板头的「全部连接」或「全部断开」", "拖动面板头调整项目顺序"],
+      pros: ["折叠态扫一眼就知道哪个项目出问题", "没有重复表头,密度接近 A", "项目级批量操作是一等公民"],
+      cons: ["跨面板的列对齐弱于 A", "比 A 多一层容器视觉", "属于列表的中等重构"],
+    },
+    C: {
+      title: "C 隧道卡片",
+      style: "仪表盘卡片式。每条隧道一张小卡,顶部一条状态色条,按项目分区,列数随窗口宽度变化。",
+      try: ["把浏览器拉宽拉窄,看列数变化", "和 B 对比:同样 15 条隧道各要滚动多远", "点卡片里的标签筛选"],
+      pros: ["单条隧道的状态最醒目", "窄窗口自适应最好", "长名称、多标签有腾挪空间"],
+      cons: ["密度最低", "端口和目标无法上下对比", "和「收起不相关项目」的使用习惯相悖"],
+    },
+    D: {
+      title: "D 主从三栏",
+      style: "导航器式。左栏是状态和标签筛选,中栏是紧凑列表,右栏是选中隧道的详情。连接、断开等操作都在详情里。",
+      try: ["在左栏同时点 db 和 DEV,看跨项目筛选", "点不同的隧道,看右侧的失败原因和完整参数", "把浏览器拖窄:侧栏收成抽屉,详情变成覆盖层"],
+      pros: ["标签是筛选维度,可以跨项目查看", "隧道到上百条也不乱", "失败原因和完整参数在详情里展开"],
+      cons: ["侧栏和详情占掉约 500px 宽度", "看一条隧道、做一次操作都多一次点击", "「按项目折叠」变成了筛选"],
+    },
+  };
+  const HASH = { table: "A", panels: "B", cards: "C", columns: "D" };
+  const HASH_OF = { A: "table", B: "panels", C: "cards", D: "columns" };
+  const segButtons = document.querySelectorAll(".seg button");
+  const notesEl = document.getElementById("notes");
+  function syncConsole() {
+    segButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === S.view)));
+    const n = NOTES[S.view];
+    const li = arr => arr.map(x => "<li>" + x + "</li>").join("");
+    notesEl.innerHTML =
+      "<div><span class=\"k\">" + n.title + " · 风格</span><p>" + n.style + "</p></div>" +
+      "<div><span class=\"k\">可以试试</span><ul>" + li(n.try) + "</ul></div>" +
+      "<div><span class=\"k\">优势</span><ul>" + li(n.pros) + "</ul></div>" +
+      "<div><span class=\"k\">代价</span><ul class=\"cost\">" + li(n.cons) + "</ul></div>";
+  }
+  function setView(v) {
+    if (!NOTES[v]) return;
+    S.view = v;
+    S.sideOpen = false;
+    S.menu = null;
+    popEl.innerHTML = "";
+    // view D opens with a failed tunnel selected, so the detail pane is not empty
+    if (v === "D" && !S.selected && stage.offsetWidth >= 880) S.selected = "t05";
+    if (location.hash !== "#" + HASH_OF[v]) {
+      try { location.hash = HASH_OF[v]; } catch (err) { /* host may refuse */ }
+    }
+    syncConsole();
+    render();
+  }
+  segButtons.forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
+  window.addEventListener("hashchange", () => {
+    const v = HASH[location.hash.slice(1)];
+    if (v && v !== S.view) setView(v);
+  });
+  document.getElementById("demo-picker").addEventListener("click", () => openEditor(null));
+  document.getElementById("reset").addEventListener("click", () => {
+    const v = S.view;
+    S = seedState();
+    S.view = v;
+    tokens = {};
+    popEl.innerHTML = "";
+    overlayEl.innerHTML = "";
+    if (v === "D" && stage.offsetWidth >= 880) S.selected = "t05";
+    syncConsole();
+    render();
+    banner("success", "已恢复示例数据");
+  });
+
+  S.view = HASH[location.hash.slice(1)] || "B";
+  if (S.view === "D" && stage.offsetWidth >= 880) S.selected = "t05";
+  syncConsole();
+  render();
+})();
+</script>

@@ -62,7 +62,7 @@ export default function TunnelTable({
 }: Props) {
   const { t } = useTranslation();
 
-  const renderRow = (info: TunnelInfo) => {
+  const renderRow = (info: TunnelInfo, groupKey: string) => {
     const { config, state } = info;
     const hops = resolveHops(config);
     const labels = config.labels ?? [];
@@ -73,7 +73,12 @@ export default function TunnelTable({
     const active = isActive(info);
 
     return (
-      <tr key={config.id} className="tunnel-row">
+      <tr
+        key={config.id}
+        className="tunnel-row"
+        onDragOver={(e) => onDragOverGroup(e, groupKey)}
+        onDrop={(e) => onDropGroup(e, groupKey)}
+      >
         <td className="col-state">
           <StateDot state={state} />
         </td>
@@ -225,7 +230,6 @@ export default function TunnelTable({
                   <ProjectGroupHeader
                     groupKey={group.key}
                     label={group.isUngrouped ? t("list.ungrouped") : group.key}
-                    isUngrouped={group.isUngrouped}
                     items={group.items}
                     collapsed={visibility.collapsed}
                     filtering={filtering}
@@ -242,7 +246,7 @@ export default function TunnelTable({
                 </td>
               </tr>
               {!visibility.collapsed &&
-                group.items.map((info) => renderRow(info))}
+                group.items.map((info) => renderRow(info, group.key))}
             </Fragment>
           );
         })}

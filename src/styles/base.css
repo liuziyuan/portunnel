@@ -19,6 +19,10 @@ html,
 body,
 #root {
   height: 100%;
+  /* The app shell owns all scrolling; the document itself must never scroll.
+     WebKit otherwise propagates the height of the (clipped) list content up
+     to <html>, producing a second scrollbar that starts at the header. */
+  overflow: hidden;
 }
 
 body {
