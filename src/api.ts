@@ -154,7 +154,12 @@ export interface ImportSummary {
   jump_hosts_skipped: number;
 }
 
-export const exportTunnels = (path: string): Promise<number> =>
+export interface ExportSummary {
+  tunnels: number;
+  jump_hosts: number;
+}
+
+export const exportTunnels = (path: string): Promise<ExportSummary> =>
   invoke("export_tunnels", { path });
 
 export const importTunnels = (path: string): Promise<ImportSummary> =>
