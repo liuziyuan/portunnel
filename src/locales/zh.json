@@ -189,8 +189,42 @@
     "auto": "跟随系统",
     "zh": "简体中文",
     "en": "English",
-    "checkUpdate": "检查更新",
-    "comingSoon": "即将推出"
+    "checkUpdate": "检查更新"
+  },
+  "update": {
+    "newVersion": "发现新版本 v{{version}}",
+    "restartNote": "升级将重启应用并断开当前隧道",
+    "installNow": "立即升级",
+    "later": "稍后",
+    "blockedQuestion": "安装被拦截？",
+    "checking": "检查中…",
+    "downloading": "下载中 {{percent}}%",
+    "downloadingUnknown": "已下载 {{mb}} MB",
+    "installing": "正在安装，即将自动重启…",
+    "upToDate": "已是最新版本",
+    "checkFailed": "检查更新失败：{{detail}}",
+    "downloadFailed": "下载更新失败：{{detail}}",
+    "installFailed": "安装更新失败：{{detail}}"
+  },
+  "guide": {
+    "title": "安装放行说明",
+    "intro": "应用暂未购买系统签名证书，安装或升级后被系统拦截属正常现象，按以下步骤放行即可。",
+    "macos": {
+      "step1": "右键「应用程序」中的 portunnel，选「打开」（弹窗中再点一次「打开」）",
+      "step2": "若仍被拦截：打开 系统设置 → 隐私与安全性，找到关于 portunnel 的提示，点「仍要打开」",
+      "step3Intro": "或用终端命令移除隔离标记（若提示「已损坏，无法打开」也用此命令解决）：",
+      "copyCommand": "复制命令",
+      "copied": "已复制 ✓",
+      "copyFailed": "复制失败，请手动复制"
+    },
+    "windows": {
+      "intro": "若安装或运行时弹出 SmartScreen「Windows 已保护你的电脑」：",
+      "step1": "点「更多信息」",
+      "step2": "点「仍要运行」"
+    },
+    "linux": {
+      "noAction": "Linux 无强制拦截，无需额外操作。"
+    }
   },
   "msg": {
     "noSupportedForwards": "该隧道没有可用的转发规则（可能来自更高版本），请升级应用",
