@@ -79,6 +79,10 @@ export default function App() {
   const [page, setPage] = useState<"list" | "settings">("list");
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection>("appearance");
+  // Bumped on every open-settings request so the page remounts at the
+  // requested section even when it is already visible (e.g. header button
+  // while the user navigated to another section).
+  const [settingsNonce, setSettingsNonce] = useState(0);
   const [langChoice, setLangChoice] = useState<LangChoice>(savedLanguageChoice);
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState<StateBucket>("all");
@@ -345,6 +349,7 @@ export default function App() {
   const openSettings = (section: SettingsSection = "appearance") => {
     setOverlay(null);
     setSettingsSection(section);
+    setSettingsNonce((n) => n + 1);
     setPage("settings");
   };
   const closeSettings = () => setPage("list");
@@ -523,7 +528,7 @@ export default function App() {
           />
         ) : (
           <SettingsPage
-            key={settingsSection}
+            key={`${settingsSection}:${settingsNonce}`}
             notify={notify}
             onBack={closeSettings}
             initialSection={settingsSection}
