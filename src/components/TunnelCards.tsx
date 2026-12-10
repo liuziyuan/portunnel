@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { groupVisible, type ProjectGroup } from "../lib/filtering";
+import type { JumpHost } from "../types";
 import ProjectGroupHeader from "./ProjectGroupHeader";
 import TunnelCard from "./TunnelCard";
 
@@ -11,6 +12,7 @@ interface Props {
   dragKey: string | null;
   dropKey: string | null;
   menuTunnelId: string | null;
+  jumpHostById: ReadonlyMap<string, JumpHost>;
   onToggleGroup: (key: string) => void;
   onDragStartGroup: (e: React.DragEvent, key: string) => void;
   onDragEndGroup: () => void;
@@ -30,6 +32,7 @@ export default function TunnelCards({
   dragKey,
   dropKey,
   menuTunnelId,
+  jumpHostById,
   onToggleGroup,
   onDragStartGroup,
   onDragEndGroup,
@@ -81,6 +84,7 @@ export default function TunnelCards({
                     key={info.config.id}
                     info={info}
                     menuOpen={menuTunnelId === info.config.id}
+                    jumpHostById={jumpHostById}
                     onConnect={onConnect}
                     onDisconnect={onDisconnect}
                     onOpenRowMenu={onOpenRowMenu}

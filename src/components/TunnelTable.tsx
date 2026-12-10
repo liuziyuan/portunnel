@@ -5,8 +5,9 @@ import {
   type ProjectGroup,
 } from "../lib/filtering";
 import { describePort, describeTarget, summarizeForwards } from "../lib/forwards";
+import { aliasFor } from "../lib/jumpHosts";
 import { renderMsg } from "../i18n";
-import { resolveHops, type TunnelInfo } from "../types";
+import { resolveHops, type JumpHost, type TunnelInfo } from "../types";
 import Icon from "./Icon";
 import LabelChip from "./LabelChip";
 import ProjectGroupHeader from "./ProjectGroupHeader";
@@ -27,6 +28,7 @@ interface Props {
   dragKey: string | null;
   dropKey: string | null;
   menuTunnelId: string | null;
+  jumpHostById: ReadonlyMap<string, JumpHost>;
   onToggleGroup: (key: string) => void;
   onDragStartGroup: (e: React.DragEvent, key: string) => void;
   onDragEndGroup: () => void;
@@ -53,6 +55,7 @@ export default function TunnelTable({
   dragKey,
   dropKey,
   menuTunnelId,
+  jumpHostById,
   onToggleGroup,
   onDragStartGroup,
   onDragEndGroup,
@@ -71,6 +74,7 @@ export default function TunnelTable({
     const ports = summarizeForwards(config.forwards, 2, (f) => describePort(f, t));
     const targets = summarizeForwards(config.forwards, 2, (f) => describeTarget(f, t));
     const active = isActive(info);
+    const via = aliasFor(config, jumpHostById);
 
     return (
       <tr
@@ -84,10 +88,15 @@ export default function TunnelTable({
         </td>
         <td className="col-name">
           <div className="cell-name__title">{config.name}</div>
-          {(config.environment || state.type === "Failed") && (
+          {(config.environment || via || state.type === "Failed") && (
             <div className="cell-name__meta">
               {config.environment && (
                 <span className="env-chip">{config.environment.toUpperCase()}</span>
+              )}
+              {via && (
+                <span className="cell-name__via">
+                  {t("list.viaJumpHost", { alias: via })}
+                </span>
               )}
               {state.type === "Failed" && (
                 <span className="cell-name__error">

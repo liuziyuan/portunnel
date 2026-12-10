@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { describePort, describeTarget, summarizeForwards } from "../lib/forwards";
+import { aliasFor } from "../lib/jumpHosts";
 import { renderMsg } from "../i18n";
-import { resolveHops, type TunnelInfo } from "../types";
+import { resolveHops, type JumpHost, type TunnelInfo } from "../types";
 import Icon from "./Icon";
 import LabelChip from "./LabelChip";
 import StateDot from "./StateDot";
@@ -12,6 +13,7 @@ interface Props {
   onDisconnect: (id: string) => void;
   onOpenRowMenu: (id: string, anchor: DOMRect) => void;
   menuOpen: boolean;
+  jumpHostById: ReadonlyMap<string, JumpHost>;
 }
 
 function isActive(info: TunnelInfo): boolean {
@@ -29,6 +31,7 @@ export default function TunnelCard({
   onDisconnect,
   onOpenRowMenu,
   menuOpen,
+  jumpHostById,
 }: Props) {
   const { t } = useTranslation();
   const { config, state } = info;
@@ -40,6 +43,7 @@ export default function TunnelCard({
   const targets = summarizeForwards(config.forwards, 2, (f) => describeTarget(f, t));
   const active = isActive(info);
   const failed = state.type === "Failed";
+  const via = aliasFor(config, jumpHostById);
 
   return (
     <article
@@ -98,6 +102,7 @@ export default function TunnelCard({
         <div className="tunnel-card__route-row">
           <span className="tunnel-card__route-label">{t("table.jump")}</span>
           <span className="tunnel-card__route-value">
+            {via && <span className="tunnel-card__via">{via} · </span>}
             {hops.length === 0
               ? "—"
               : hops
