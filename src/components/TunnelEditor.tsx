@@ -1,32 +1,50 @@
 import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { addTunnel, updateTunnel, parseCommand } from "../api";
+import { addTunnel, updateTunnel, parseCommand, listPrivateKeys, pickPrivateKeyPath, identityPathExists } from "../api";
 import {
   resolveHops,
   type ForwardSpec,
+  type JumpHost,
   type TunnelConfig,
   type TunnelInfo,
+  type TunnelJumpLink,
 } from "../types";
 import type { Notify } from "../App";
 import i18n, { renderMsg, toMessage } from "../i18n";
+import { normalizeLabels } from "../lib/labels";
+import { countJumpHostUsage } from "../lib/jumpHosts";
+import { isRequiredError } from "../lib/requiredErrors";
+import LabelEditor from "./LabelEditor";
+import JumpHostEditor from "./JumpHostEditor";
+import Overlay from "./Overlay";
+import Icon from "./Icon";
 import {
   EMPTY_FORM_STATE,
   configToFormState,
   formToCommand,
+  formToJumpLink,
   isFormBlank,
+  matchJumpHostId,
+  selectedJumpHost,
+  selectJumpHost,
   stripHostBrackets,
+  switchJumpMode,
   validateFormState,
   type EditorFormState,
   type ForwardRow,
   type FormFieldError,
+  type JumpLinkMeta,
 } from "./tunnelEditorForm";
 
 interface Props {
   editTarget: TunnelInfo | null; // null = add mode
   tunnels: TunnelInfo[];
+  jumpHosts: JumpHost[];
   notify: Notify;
   onClose: () => void;
   onSaved: () => void;
+  /** Refresh the library after an inline add/edit of a jump host. */
+  onJumpHostsChanged: () => void;
 }
 
 const TAB_STORAGE_KEY = "sshmgmt.editor.tab";
@@ -62,7 +80,15 @@ function canEditInForm(cfg: TunnelConfig): boolean {
   return cfg.forwards.every((f) => f.kind === "local");
 }
 
-export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onSaved }: Props) {
+export default function TunnelEditor({
+  editTarget,
+  tunnels,
+  jumpHosts,
+  notify,
+  onClose,
+  onSaved,
+  onJumpHostsChanged,
+}: Props) {
   const { t } = useTranslation();
   const isEdit = editTarget !== null;
   // Editing an unsupported config must land on the command tab regardless
@@ -78,13 +104,23 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
   const [name, setName] = useState(isEdit ? editTarget.config.name : "");
   const [group, setGroup] = useState(isEdit ? (editTarget.config.group ?? "") : "");
   const [environment, setEnvironment] = useState(isEdit ? (editTarget.config.environment ?? "") : "");
+  const [labels, setLabels] = useState<string[]>(isEdit ? (editTarget.config.labels ?? []) : []);
+  const [sshDir, setSshDir] = useState("");
+  const [sshPaths, setSshPaths] = useState<string[]>([]);
   const [preview, setPreview] = useState<TunnelConfig | null>(null);
   const [parseError, setParseError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  // Validation feedback is deferred until the first save attempt so an empty
+  // new form opens clean (no red borders); after that it updates live.
+  const [submitted, setSubmitted] = useState(false);
   const [formState, setFormState] = useState<EditorFormState>(() =>
-    isEdit ? configToFormState(editTarget.config) : EMPTY_FORM_STATE,
+    isEdit ? configToFormState(editTarget.config, jumpHosts) : EMPTY_FORM_STATE,
   );
+  // Nested jump host editor: rendered as a sibling overlay so this component
+  // (and every unsaved form field) stays mounted (B12 / D7).
+  const [jumpHostEditor, setJumpHostEditor] =
+    useState<{ mode: "add" } | { mode: "edit"; host: JumpHost } | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   // Inline explanation shown under the command box when a partially filled
   // form cannot be converted. Deliberately not a global banner: switching tabs
@@ -93,7 +129,8 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
   const [commandNote, setCommandNote] = useState("");
 
   // Per-render validation for red hints and the save button.
-  const formErrors = validateFormState(formState);
+  const formErrors = validateFormState(formState, jumpHosts);
+  const pickedHost = selectedJumpHost(formState, jumpHosts);
 
   // Token to drop stale parse responses when the user flips tabs quickly:
   // each switch bumps the counter, responses from older switches are ignored.
@@ -138,6 +175,20 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
     return formErrors.filter((e) => e.field === field);
   }
 
+  // Errors that may be shown: nothing before the first save attempt.
+  function shownErrors(field: string): FormFieldError[] {
+    return submitted ? fieldErrors(field) : [];
+  }
+
+  // Focus the first invalid control after the submitted render paints it.
+  function focusFirstInvalid(): void {
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>(".dialog-body .input[aria-invalid='true']")
+        ?.focus();
+    });
+  }
+
   function handleSwitchTab(tab: "form" | "command"): void {
     if (tab === activeTab) return;
     if (tab === "form" && formLocked) return;
@@ -169,7 +220,27 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
             return;
           }
           pendingBackfillRef.current = null;
-          setFormState(configToFormState(cfg));
+          // Keep an existing library selection only when the parsed first hop
+          // still matches it exactly; otherwise fall back to manual so a tab
+          // switch never silently links or unlinks a tunnel.
+          const parsedState = configToFormState(cfg, jumpHosts);
+          const first = resolveHops(cfg)[0];
+          const matched =
+            first && matchJumpHostId(first.user, first.host, first.port, jumpHosts);
+          if (
+            formState.jumpMode === "library" &&
+            formState.jumpHostId &&
+            matched === formState.jumpHostId
+          ) {
+            setFormState({
+              ...parsedState,
+              jumpMode: "library",
+              jumpHostId: formState.jumpHostId,
+              identityMode: formState.identityMode,
+            });
+          } else {
+            setFormState(parsedState);
+          }
         })
         .catch((e) => {
           if (seq !== switchSeqRef.current) return;
@@ -177,7 +248,7 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
           notify("warn", i18n.t("editor.parseFailedKeepForm", { detail: renderMsg(toMessage(e)) }));
         });
     } else {
-      const r = formToCommand(formState);
+      const r = formToCommand(formState, jumpHosts);
       if (r.ok) {
         setRawCommand(r.command);
         setCommandNote("");
@@ -206,6 +277,65 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
     )
   ).sort();
 
+  // Existing labels across all tunnels, keeping the first spelling per
+  // case-insensitive key. Used only as editor suggestions, never persisted.
+  const labelOptions = (() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const t of tunnels) {
+      for (const l of t.config.labels ?? []) {
+        const key = l.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(l);
+      }
+    }
+    return out;
+  })();
+
+  // Candidate identity paths: anything already configured on a jump host or
+  // this tunnel first, then ~/.ssh keys. Candidates only assist typing.
+  useEffect(() => {
+    let cancelled = false;
+    listPrivateKeys()
+      .then((list) => {
+        if (cancelled) return;
+        setSshDir(list.ssh_dir);
+        setSshPaths(list.keys.map((key) => key.path));
+      })
+      .catch(() => {
+        // Free-form entry still works when the list is unavailable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const identityCandidates = Array.from(
+    new Set([
+      ...[formState.identityFile].filter(Boolean),
+      ...jumpHosts
+        .map((h) => h.identity_file)
+        .filter((p): p is string => Boolean(p)),
+      ...sshPaths,
+    ]),
+  );
+
+  const browseIdentity = async (): Promise<void> => {
+    try {
+      const picked = await pickPrivateKeyPath(sshDir);
+      if (!picked) return;
+      updateForm({ identityFile: picked });
+    } catch (e) {
+      notify(
+        "error",
+        i18n.t("common.pickFileFailed", {
+          detail: renderMsg(toMessage(e)),
+        }),
+      );
+    }
+  };
+
   // Debounced parse preview (command tab only; switching back to the
   // command tab re-runs this so the preview matches the current text)
   useEffect(() => {
@@ -230,13 +360,19 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
   }, [rawCommand, activeTab]);
 
   // Shared save body; the command source differs per tab (see handleSave).
-  const saveCommand = async (cmd: string): Promise<void> => {
+  // `link` carries the jump-host link metadata; omitted on the add-command
+  // path, which the backend treats as explicit manual entry.
+  const saveCommand = async (
+    cmd: string,
+    link?: JumpLinkMeta,
+  ): Promise<void> => {
     setSaving(true);
     setSaveError("");
     const g = group.trim() || null;
     // Normalize the environment to uppercase so "qa" and "QA" can never
     // become two separate environments (backend does the same).
     const env = environment.trim().toUpperCase() || null;
+    const normalizedLabels = normalizeLabels(labels);
     try {
       if (isEdit) {
         const fresh = await parseCommand(cmd);
@@ -246,9 +382,27 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
           name: name || fresh.name,
           group: g,
           environment: env,
+          labels: normalizedLabels,
+          jump_host_id: link?.jump_host_id ?? null,
+          jump_host_manual: link?.jump_host_manual ?? true,
+          identity_override: link?.identity_override ?? false,
         });
       } else {
-        await addTunnel(cmd, name || undefined, g, env);
+        const wireLink: TunnelJumpLink | undefined = link
+          ? {
+              jump_host_id: link.jump_host_id,
+              manual: link.jump_host_manual,
+              identity_override: link.identity_override,
+            }
+          : undefined;
+        await addTunnel(
+          cmd,
+          name || undefined,
+          g,
+          env,
+          normalizedLabels,
+          wireLink,
+        );
       }
       onSaved();
       onClose();
@@ -261,90 +415,243 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
     }
   };
 
+  // Command-tab link retention: keep the existing library link only when the
+  // newly parsed first hop still matches it exactly; otherwise the explicit
+  // edit switches the tunnel to manual entry (C-5/§5.6.3).
+  const commandTabLink = async (): Promise<JumpLinkMeta | undefined> => {
+    if (!isEdit) return undefined;
+    const originalId = editTarget.config.jump_host_id;
+    const linked =
+      !!originalId &&
+      !editTarget.config.jump_host_manual &&
+      jumpHosts.some((h) => h.id === originalId);
+    if (!linked) return { jump_host_manual: true, identity_override: false };
+    const fresh = await parseCommand(rawCommand);
+    const first = resolveHops(fresh)[0];
+    const matched =
+      first && matchJumpHostId(first.user, first.host, first.port, jumpHosts);
+    if (matched && matched === originalId) {
+      return {
+        jump_host_id: originalId ?? undefined,
+        jump_host_manual: false,
+        identity_override: editTarget.config.identity_override ?? false,
+      };
+    }
+    return { jump_host_manual: true, identity_override: false };
+  };
+
   const handleSave = async (): Promise<void> => {
     if (activeTab === "form") {
-      // Validation already disables the button; this early return is a
-      // second guard so a broken command can never reach the backend.
-      const r = formToCommand(formState);
+      setSubmitted(true);
+      if (formErrors.length > 0) {
+        focusFirstInvalid();
+        return;
+      }
+      const r = formToCommand(formState, jumpHosts);
       if (!r.ok) return;
-      await saveCommand(r.command);
+      // Non-blocking guard: a missing identity path only warns, matching the
+      // jump host library behavior; the backend still validates at connect time.
+      const identityPath = formState.identityFile.trim();
+      const usesIdentity =
+        formState.jumpMode === "manual" || formState.identityMode === "override";
+      if (usesIdentity && identityPath) {
+        try {
+          if (!(await identityPathExists(identityPath))) {
+            notify(
+              "warn",
+              i18n.t("editor.identityMissing", { path: identityPath }),
+            );
+          }
+        } catch {
+          // Best-effort check; never block saving.
+        }
+      }
+      await saveCommand(r.command, formToJumpLink(formState, jumpHosts));
     } else {
-      if (!rawCommand.trim()) return;
-      await saveCommand(rawCommand);
+      if (!rawCommand.trim() || parseError) return;
+      let link: JumpLinkMeta | undefined;
+      try {
+        link = await commandTabLink();
+      } catch (e) {
+        notify(
+          "error",
+          i18n.t("editor.saveFailed", { detail: renderMsg(toMessage(e)) }),
+        );
+        return;
+      }
+      await saveCommand(rawCommand, link);
     }
   };
 
+  const applySavedHostToForm = (host: JumpHost): void => {
+    updateForm({
+      jumpMode: "library",
+      jumpHostId: host.id,
+      jumpUser: host.user,
+      jumpHost: host.host,
+      jumpPort: String(host.port),
+    });
+  };
+
   return (
-    <Overlay onClose={onClose}>
-      <div style={{
-        width: 640, maxWidth: "100%", maxHeight: "90vh",
-        // Vertical-only scroller: overflow-x hidden keeps long preview values
-        // from turning the modal into a horizontally scrolling box.
-        overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain",
-      }}>
-        <h2 style={{ marginTop: 0, marginBottom: 16 }}>
+    <>
+      <Overlay onClose={onClose}>
+      <div className="dialog-body">
+        <h2 className="dialog-title">
           {isEdit ? t("editor.editTitle") : t("editor.addTitle")}
         </h2>
 
-        <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
-          <button
-            onClick={() => handleSwitchTab("form")}
-            disabled={formLocked}
-            title={formLocked ? t("editor.tabLockedTitle") : undefined}
-            style={
-              formLocked
-                ? tabDisabledStyle
-                : activeTab === "form"
-                  ? tabActiveStyle
-                  : tabInactiveStyle
-            }
-          >
-            {t("editor.tabForm")}
-          </button>
-          <button
-            onClick={() => handleSwitchTab("command")}
-            style={activeTab === "command" ? tabActiveStyle : tabInactiveStyle}
-          >
-            {t("editor.tabCommand")}
-          </button>
+        <div className="dialog-tabs">
+          <div className="segmented">
+            <button
+              type="button"
+              className="segmented__btn"
+              aria-pressed={activeTab === "form"}
+              onClick={() => handleSwitchTab("form")}
+              disabled={formLocked}
+              title={formLocked ? t("editor.tabLockedTitle") : undefined}
+            >
+              {t("editor.tabForm")}
+            </button>
+            <button
+              type="button"
+              className="segmented__btn"
+              aria-pressed={activeTab === "command"}
+              onClick={() => handleSwitchTab("command")}
+            >
+              {t("editor.tabCommand")}
+            </button>
+          </div>
         </div>
 
         {formLocked && (
-          <div style={{ color: "#9ca3af", fontSize: 12, marginTop: -8, marginBottom: 12 }}>
+          <div style={{ color: "var(--muted)", fontSize: 12, marginBottom: 0 }}>
             {t("editor.formLockedNote")}
           </div>
         )}
 
         {activeTab === "form" && (
           <div>
-            <label style={labelStyle}>{t("editor.jumpUserLabel")}</label>
-            <input
-              value={formState.jumpUser}
-              onChange={(e) => updateForm({ jumpUser: e.target.value })}
-              placeholder={t("editor.jumpUserPlaceholder")}
-              style={inputStyle}
-            />
-            <ErrorHints errors={fieldErrors("jumpUser")} t={t} />
+            <label className="field-label">{t("editor.jumpHostSection")}</label>
+            <div className="segmented">
+              <button
+                type="button"
+                className="segmented__btn"
+                aria-pressed={formState.jumpMode === "library"}
+                onClick={() => updateForm(switchJumpMode(formState, "library"))}
+              >
+                {t("editor.selectJumpHost")}
+              </button>
+              <button
+                type="button"
+                className="segmented__btn"
+                aria-pressed={formState.jumpMode === "manual"}
+                onClick={() => updateForm(switchJumpMode(formState, "manual"))}
+              >
+                {t("editor.manualMode")}
+              </button>
+            </div>
 
-            <label style={{ ...labelStyle, marginTop: 12 }}>{t("editor.jumpHostLabel")}</label>
-            <input
-              value={formState.jumpHost}
-              onChange={(e) => updateForm({ jumpHost: stripHostBrackets(e.target.value) })}
-              placeholder={t("editor.jumpHostPlaceholder")}
-              style={inputStyle}
-            />
-            <ErrorHints errors={fieldErrors("jumpHost")} t={t} />
+            {formState.jumpMode === "library" ? (
+              <div className="jump-picker">
+                <select
+                  className="select"
+                  value={formState.jumpHostId}
+                  aria-required="true"
+                  aria-invalid={shownErrors("jumpHostId").length > 0}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    const host = jumpHosts.find((h) => h.id === id);
+                    updateForm(selectJumpHost(formState, host));
+                  }}
+                >
+                  <option value="">{t("editor.selectPlaceholder")}</option>
+                  {jumpHosts.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.alias} · {h.user}@{h.host}:{h.port}
+                    </option>
+                  ))}
+                </select>
+                <div className="jump-picker__actions">
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => setJumpHostEditor({ mode: "add" })}
+                  >
+                    {t("editor.newJumpHost")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    disabled={!pickedHost}
+                    onClick={() =>
+                      pickedHost &&
+                      setJumpHostEditor({ mode: "edit", host: pickedHost })
+                    }
+                  >
+                    {t("editor.editJumpHost")}
+                  </button>
+                </div>
+                <ErrorHints errors={shownErrors("jumpHostId")} t={t} />
+                {pickedHost && (
+                  <div className="jump-summary">
+                    {t("editor.jumpHostSummary", {
+                      alias: pickedHost.alias,
+                      address: `${pickedHost.user}@${pickedHost.host}:${pickedHost.port}`,
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div>
+                <label className="field-label">
+                  {t("editor.jumpUserLabel")}
+                  <span className="field-label__required" aria-hidden="true">*</span>
+                </label>
+                <input
+                  value={formState.jumpUser}
+                  onChange={(e) => updateForm({ jumpUser: e.target.value })}
+                  placeholder={t("editor.jumpUserPlaceholder")}
+                  className="input"
+                  aria-required="true"
+                  aria-invalid={shownErrors("jumpUser").length > 0}
+                />
+                <ErrorHints errors={shownErrors("jumpUser")} t={t} />
 
-            <label style={{ ...labelStyle, marginTop: 12 }}>{t("editor.jumpPortLabel")}</label>
-            <input
-              value={formState.jumpPort}
-              onChange={(e) => updateForm({ jumpPort: e.target.value })}
-              placeholder="22"
-              style={inputStyle}
-            />
-            <ErrorHints errors={fieldErrors("jumpPort")} t={t} />
+                <label className="field-label">
+                  {t("editor.jumpHostLabel")}
+                  <span className="field-label__required" aria-hidden="true">*</span>
+                </label>
+                <input
+                  value={formState.jumpHost}
+                  onChange={(e) => updateForm({ jumpHost: stripHostBrackets(e.target.value) })}
+                  placeholder={t("editor.jumpHostPlaceholder")}
+                  className="input"
+                  aria-required="true"
+                  aria-invalid={shownErrors("jumpHost").length > 0}
+                />
+                <ErrorHints errors={shownErrors("jumpHost")} t={t} />
 
-            <label style={{ ...labelStyle, marginTop: 12 }}>{t("editor.forwardsLabel")}</label>
+                <label className="field-label">
+                  {t("editor.jumpPortLabel")}
+                  <span className="field-label__required" aria-hidden="true">*</span>
+                </label>
+                <input
+                  value={formState.jumpPort}
+                  onChange={(e) => updateForm({ jumpPort: e.target.value })}
+                  placeholder="22"
+                  className="input"
+                  aria-required="true"
+                  aria-invalid={shownErrors("jumpPort").length > 0}
+                />
+                <ErrorHints errors={shownErrors("jumpPort")} t={t} />
+                <div className="field-hint">
+                  {t("editor.manualHint")}
+                </div>
+              </div>
+            )}
+
+            <label className="field-label">{t("editor.forwardsLabel")}</label>
             {formState.forwards.map((f, i) => (
               <div key={i} style={{ marginBottom: 8 }}>
                 <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
@@ -353,66 +660,152 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
                       value={f.localPort}
                       onChange={(e) => updateForward(i, { localPort: e.target.value })}
                       placeholder={t("editor.localPortPlaceholder")}
-                      style={inputStyle}
+                      className="input"
+                      aria-required="true"
+                      aria-invalid={shownErrors(`forwards[${i}].localPort`).length > 0}
                     />
-                    <ErrorHints errors={fieldErrors(`forwards[${i}].localPort`)} t={t} />
+                    <ErrorHints errors={shownErrors(`forwards[${i}].localPort`)} t={t} />
                   </div>
                   <div style={{ flex: 1 }}>
                     <input
                       value={f.remoteHost}
                       onChange={(e) => updateForward(i, { remoteHost: e.target.value })}
                       placeholder={t("editor.remoteHostPlaceholder")}
-                      style={inputStyle}
+                      className="input"
+                      aria-required="true"
+                      aria-invalid={shownErrors(`forwards[${i}].remoteHost`).length > 0}
                     />
-                    <ErrorHints errors={fieldErrors(`forwards[${i}].remoteHost`)} t={t} />
+                    <ErrorHints errors={shownErrors(`forwards[${i}].remoteHost`)} t={t} />
                   </div>
                   <div style={{ width: 130 }}>
                     <input
                       value={f.remotePort}
                       onChange={(e) => updateForward(i, { remotePort: e.target.value })}
                       placeholder={t("editor.remotePortPlaceholder")}
-                      style={inputStyle}
+                      className="input"
+                      aria-required="true"
+                      aria-invalid={shownErrors(`forwards[${i}].remotePort`).length > 0}
                     />
-                    <ErrorHints errors={fieldErrors(`forwards[${i}].remotePort`)} t={t} />
+                    <ErrorHints errors={shownErrors(`forwards[${i}].remotePort`)} t={t} />
                   </div>
-                  <button onClick={() => removeForward(i)} style={btnSecondary}>{t("common.delete")}</button>
+                  <button onClick={() => removeForward(i)} className="btn btn--ghost">{t("common.delete")}</button>
                 </div>
               </div>
             ))}
-            <ErrorHints errors={fieldErrors("forwards")} t={t} />
+            <ErrorHints errors={shownErrors("forwards")} t={t} />
             <div style={{ marginTop: 8 }}>
-              <button onClick={addForward} style={btnSecondary}>{t("editor.addForward")}</button>
+              <button onClick={addForward} className="btn btn--ghost">{t("editor.addForward")}</button>
             </div>
-            <div style={{ color: "#6b7280", fontSize: 12, marginTop: 8 }}>
+            <div className="field-hint" style={{ marginTop: 8 }}>
               {t("editor.forwardsHint")}
             </div>
 
             <div style={{ marginTop: 12 }}>
-              <button onClick={() => setAdvancedOpen((v) => !v)} style={btnSecondary}>
+              <button onClick={() => setAdvancedOpen((v) => !v)} className="btn btn--ghost">
                 {advancedOpen ? "▾ " : "▸ "}{t("editor.advanced")}
-                {fieldErrors("identityFile").length > 0 && t("editor.advancedErrorSuffix")}
+                {shownErrors("identityFile").length > 0 && t("editor.advancedErrorSuffix")}
               </button>
               {advancedOpen && (
                 <div style={{ marginTop: 8 }}>
-                  <label style={{
-                    display: "flex", gap: 8, alignItems: "center",
-                    fontSize: 13, color: "#9ca3af", marginBottom: 8,
-                  }}>
-                    <input
-                      type="checkbox"
-                      checked={formState.bindAll}
-                      onChange={(e) => updateForm({ bindAll: e.target.checked })}
-                    />
-                    {t("editor.bindAllLabel")}
-                  </label>
-                  <label style={labelStyle}>{t("editor.identityLabel")}</label>
-                  <input
-                    value={formState.identityFile}
-                    onChange={(e) => updateForm({ identityFile: e.target.value })}
-                    placeholder={t("editor.identityPlaceholder")}
-                    style={inputStyle}
-                  />
-                  <ErrorHints errors={fieldErrors("identityFile")} t={t} />
+                  <div className="checkbox-row">
+                    <label className="radio-row">
+                      <input
+                        type="checkbox"
+                        checked={formState.bindAll}
+                        onChange={(e) => updateForm({ bindAll: e.target.checked })}
+                      />
+                      {t("editor.bindAllLabel")}
+                    </label>
+                    <span className="help-tip">
+                      <button
+                        type="button"
+                        className="help-tip__trigger"
+                        aria-label={t("editor.bindAllHelp")}
+                      >
+                        <Icon name="help" size={14} />
+                      </button>
+                      <span className="help-tip__bubble" aria-hidden="true">
+                        {t("editor.bindAllHelp")}
+                      </span>
+                    </span>
+                  </div>
+                  {formState.jumpMode === "manual" ? (
+                    <>
+                      <label className="field-label">{t("editor.identityLabel")}</label>
+                      <div className="field-with-action">
+                        <input
+                          value={formState.identityFile}
+                          onChange={(e) => updateForm({ identityFile: e.target.value })}
+                          placeholder={t("editor.identityPlaceholder")}
+                          className="input"
+                          list="te-identity-options"
+                          aria-invalid={shownErrors("identityFile").length > 0}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn--ghost"
+                          onClick={browseIdentity}
+                        >
+                          {t("common.browse")}
+                        </button>
+                      </div>
+                      <ErrorHints errors={shownErrors("identityFile")} t={t} />
+                    </>
+                  ) : (
+                    <>
+                      <label className="field-label">{t("editor.identityLabel")}</label>
+                      <label className="radio-row">
+                        <input
+                          type="radio"
+                          name="identity-mode"
+                          checked={formState.identityMode === "inherit"}
+                          onChange={() => updateForm({ identityMode: "inherit" })}
+                        />
+                        {t("editor.identityInherit")}
+                      </label>
+                      <label className="radio-row">
+                        <input
+                          type="radio"
+                          name="identity-mode"
+                          checked={formState.identityMode === "override"}
+                          onChange={() => updateForm({ identityMode: "override" })}
+                        />
+                        {t("editor.identityOverride")}
+                      </label>
+                      {formState.identityMode === "override" && (
+                        <>
+                          <div className="field-with-action">
+                            <input
+                              value={formState.identityFile}
+                              onChange={(e) =>
+                                updateForm({ identityFile: e.target.value })
+                              }
+                              placeholder={t("editor.identityPlaceholder")}
+                              className="input"
+                              list="te-identity-options"
+                              aria-invalid={shownErrors("identityFile").length > 0}
+                            />
+                            <button
+                              type="button"
+                              className="btn btn--ghost"
+                              onClick={browseIdentity}
+                            >
+                              {t("common.browse")}
+                            </button>
+                          </div>
+                          <ErrorHints errors={shownErrors("identityFile")} t={t} />
+                        </>
+                      )}
+                      <div className="field-hint">
+                        {t("editor.identityInheritHint")}
+                      </div>
+                    </>
+                  )}
+                  <datalist id="te-identity-options">
+                    {identityCandidates.map((path) => (
+                      <option key={path} value={path} />
+                    ))}
+                  </datalist>
                 </div>
               )}
             </div>
@@ -421,85 +814,106 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
 
         {activeTab === "command" && (
           <>
-            <label style={labelStyle}>{t("editor.commandLabel")}</label>
+            <label className="field-label">{t("editor.commandLabel")}</label>
             <textarea
               value={rawCommand}
               onChange={(e) => { setRawCommand(e.target.value); setCommandNote(""); }}
               placeholder={t("editor.commandPlaceholder")}
-              style={{
-                width: "100%", height: 80, fontFamily: "monospace", fontSize: 13,
-                backgroundColor: "#1f2937", color: "#f9fafb", border: "1px solid #374151",
-                borderRadius: 6, padding: 10, resize: "vertical", boxSizing: "border-box",
-              }}
+              className="input tunnel-editor__command"
             />
 
             {commandNote && (
-              <div style={{ color: "#fbbf24", fontSize: 12, marginTop: 6 }}>
+              <div style={{ color: "var(--warn)", fontSize: 12, marginTop: 6 }}>
                 {commandNote}
               </div>
             )}
 
             {parseError && (
-              <div style={{ color: "#f87171", fontSize: 12, marginTop: 4 }}>{parseError}</div>
+              <div className="field-error">{parseError}</div>
             )}
 
             {preview && <PreviewPanel config={preview} />}
           </>
         )}
 
-        <label style={{ ...labelStyle, marginTop: 12 }}>{t("editor.nameLabel")}</label>
+        <label className="field-label">{t("editor.nameLabel")}</label>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={t("editor.namePlaceholder")}
-          style={inputStyle}
+          className="input"
         />
 
-        <label style={{ ...labelStyle, marginTop: 12 }}>{t("editor.groupLabel")}</label>
+        <label className="field-label">{t("editor.groupLabel")}</label>
         <input
           list="group-options"
           value={group}
           onChange={(e) => { setGroup(e.target.value); setEnvironment(""); }}
           placeholder={t("editor.groupPlaceholder")}
-          style={inputStyle}
+          className="input"
         />
         <datalist id="group-options">
           {groupOptions.map((g) => <option key={g} value={g} />)}
         </datalist>
 
-        <label style={{ ...labelStyle, marginTop: 12 }}>{t("editor.envLabel")}</label>
+        <label className="field-label">{t("editor.envLabel")}</label>
         <input
           list="env-options"
           value={environment}
           onChange={(e) => setEnvironment(e.target.value)}
           placeholder={t("editor.envPlaceholder")}
-          style={inputStyle}
+          className="input"
         />
         <datalist id="env-options">
           {envOptions.map((e) => <option key={e} value={e} />)}
         </datalist>
 
+        <label className="field-label">{t("editor.labelsLabel")}</label>
+        <LabelEditor
+          labels={labels}
+          onChange={setLabels}
+          suggestions={labelOptions}
+        />
+
         {saveError && (
-          <div style={{ color: "#f87171", fontSize: 12, marginTop: 8 }}>{saveError}</div>
+          <div className="field-error" style={{ marginTop: 8 }}>{saveError}</div>
         )}
 
-        <div style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "flex-end" }}>
-          <button onClick={onClose} style={btnSecondary}>{t("common.cancel")}</button>
+        <div className="dialog-actions">
+          <button onClick={onClose} className="btn btn--ghost">{t("common.cancel")}</button>
           <button
             onClick={handleSave}
-            disabled={
-              saving ||
-              (activeTab === "form"
-                ? formErrors.length > 0
-                : !rawCommand.trim() || !!parseError)
-            }
-            style={btnPrimary}
+            disabled={saving}
+            className="btn btn--primary"
           >
             {saving ? t("common.saving") : t("common.save")}
           </button>
         </div>
       </div>
     </Overlay>
+
+      {/* Sibling overlay: the main form above stays mounted, so unsaved
+          content survives add/edit/cancel of the jump host (A12). */}
+      {jumpHostEditor && (
+        <JumpHostEditor
+          mode={jumpHostEditor.mode}
+          host={jumpHostEditor.mode === "edit" ? jumpHostEditor.host : undefined}
+          jumpHosts={jumpHosts}
+          usageCount={
+            jumpHostEditor.mode === "edit"
+              ? countJumpHostUsage(tunnels, jumpHostEditor.host.id)
+              : 0
+          }
+          notify={notify}
+          onClose={() => setJumpHostEditor(null)}
+          onSaved={(result) => {
+            setJumpHostEditor(null);
+            onJumpHostsChanged();
+            applySavedHostToForm(result.host);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -512,10 +926,10 @@ function PreviewPanel({ config }: { config: TunnelConfig }) {
   const hops = resolveHops(config);
   return (
     <div style={{
-      backgroundColor: "#111827", border: "1px solid #374151",
+      backgroundColor: "var(--bg)", border: "1px solid var(--line)",
       borderRadius: 6, padding: 12, marginTop: 8, fontSize: 12,
     }}>
-      <div style={{ color: "#9ca3af", marginBottom: 6 }}>{t("preview.title")}</div>
+      <div style={{ color: "var(--muted)", marginBottom: 6 }}>{t("preview.title")}</div>
       {hops.length > 1 ? (
         hops.map((h, i) => (
           <Row
@@ -575,14 +989,16 @@ function describeForward(
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: "flex", gap: 8, marginBottom: 4 }}>
-      <span style={{ color: "#6b7280", minWidth: 70, flexShrink: 0 }}>{label}:</span>
-      <span style={{ color: "#e5e7eb", minWidth: 0, overflowWrap: "anywhere" }}>{value}</span>
+      <span style={{ color: "var(--faint)", minWidth: 70, flexShrink: 0 }}>{label}:</span>
+      <span style={{ color: "var(--fg)", minWidth: 0, overflowWrap: "anywhere" }}>{value}</span>
     </div>
   );
 }
 
 // Per-field red hint lines under form inputs; codes are translated at
-// render time so a language switch refreshes open editors.
+// render time so a language switch refreshes open editors. Empty-required
+// errors are dropped here: those fields show the generic required style
+// (asterisk + red border) instead of wording.
 function ErrorHints({
   errors,
   t,
@@ -590,70 +1006,15 @@ function ErrorHints({
   errors: FormFieldError[];
   t: (key: string, params?: Record<string, unknown>) => string;
 }) {
-  if (errors.length === 0) return null;
+  const hints = errors.filter((e) => !isRequiredError(e.code));
+  if (hints.length === 0) return null;
   return (
     <>
-      {errors.map((e, i) => (
-        <div key={i} style={{ color: "#f87171", fontSize: 12, marginTop: 4 }}>
+      {hints.map((e, i) => (
+        <div key={i} className="field-error">
           {t(e.code, e.params)}
         </div>
       ))}
     </>
   );
 }
-
-export function Overlay({ children }: { children: React.ReactNode; onClose?: () => void }) {
-  return (
-    <div
-      style={{
-        position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.7)",
-        display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100,
-      }}
-    >
-      <div style={{
-        backgroundColor: "#1e2433", borderRadius: 10, padding: 24,
-        border: "1px solid #374151", boxShadow: "0 20px 60px rgba(0,0,0,0.5)",
-        minWidth: 400, maxWidth: "calc(100vw - 32px)",
-        maxHeight: "calc(100vh - 32px)",
-      }}>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-const labelStyle: React.CSSProperties = {
-  display: "block", fontSize: 13, color: "#9ca3af", marginBottom: 4,
-};
-
-const inputStyle: React.CSSProperties = {
-  width: "100%", padding: "8px 10px",
-  backgroundColor: "#1f2937", color: "#f9fafb",
-  border: "1px solid #374151", borderRadius: 6, fontSize: 13,
-  boxSizing: "border-box",
-};
-
-const btnPrimary: React.CSSProperties = {
-  padding: "8px 20px", backgroundColor: "#3b82f6", color: "#fff",
-  border: "none", borderRadius: 6, cursor: "pointer", fontSize: 14,
-};
-
-const btnSecondary: React.CSSProperties = {
-  padding: "8px 20px", backgroundColor: "transparent", color: "#9ca3af",
-  border: "1px solid #374151", borderRadius: 6, cursor: "pointer", fontSize: 14,
-};
-
-const tabActiveStyle: React.CSSProperties = {
-  padding: "6px 16px", backgroundColor: "#3b82f6", color: "#fff",
-  border: "none", borderRadius: 6, cursor: "pointer", fontSize: 13,
-};
-
-const tabInactiveStyle: React.CSSProperties = {
-  padding: "6px 16px", backgroundColor: "transparent", color: "#9ca3af",
-  border: "1px solid #374151", borderRadius: 6, cursor: "pointer", fontSize: 13,
-};
-
-const tabDisabledStyle: React.CSSProperties = {
-  padding: "6px 16px", backgroundColor: "transparent", color: "#4b5563",
-  border: "1px solid #374151", borderRadius: 6, cursor: "not-allowed", fontSize: 13,
-};

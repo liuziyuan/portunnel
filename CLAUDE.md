@@ -10,21 +10,62 @@
 
 ```
 src/                        前端（React + TS）
-  App.tsx                   顶层状态、事件监听、错误/成功气泡（banner）系统
+  App.tsx                   顶层状态、事件监听、错误/成功气泡（banner）系统、筛选/浮层/快捷键
   api.ts                    对 Tauri invoke/listen 的类型化封装，前后端事件/命令的唯一入口
   types.ts                  与 Rust model.rs 手动保持同步的 TS 类型
   updater.ts                useUpdater：更新检查编排（启动延迟 + 每 24h 定时 + 手动）、确认制下载安装状态机（见 docs/planning/提案-自动更新.md）
-  platform.ts               前端平台检测（UA 判断，供安装放行指引按平台显示）
+  platform.ts               前端平台检测（UA 判断，供安装放行指引/快捷键修饰键使用）
+  i18n.ts                   i18next 初始化、applyLanguage、Msg 渲染
+  lib/
+    prefs.ts                theme/view 偏好读写与应用（portunnel.theme / portunnel.view）
+    labels.ts               标签规范化（与 Rust normalize_labels 等价）与稳定色相哈希
+    filtering.ts            搜索/状态/标签筛选、排序、分组、健康条纯函数（两视图共用）
+    forwards.ts             转发规则摘要（最多 2 条 +N）与端口/目标文案
+    themePreview.ts         主题预览示意色（唯一允许颜色字面量的前端模块）
+  styles/
+    tokens.css              明暗两套语义 token + color-scheme（组件不得内联颜色）
+    base.css                reset、焦点、滚动条、reduced motion
+    components.css          外壳/工具栏/表格/卡片/组头/弹层/设置页 class
   components/
-    TunnelList.tsx           隧道列表、状态灯、连接/断开/重连/删除按钮
-    TunnelEditor.tsx          新增/编辑隧道弹窗（粘贴 ssh 命令解析预览）；导出 Overlay 供其他弹窗复用
-    PasswordModal.tsx         密码/用户名输入弹窗，公钥选择与上传选项
-    UpdateBar.tsx             发现新版本时的蓝色提示条（立即升级/稍后/下载进度），纯展示
-    InstallGuide.tsx          安装放行指引（按当前平台显示 macOS/Windows 手动放行步骤，含 xattr 命令一键复制）
-    UploadKeyModal.tsx        已废弃（手动上传公钥流程），仅保留占位注释
+    Header.tsx              54px 顶栏（品牌 / 全部重连 / 更多 / 设置 / 新增）
+    MoreMenu.tsx            导出/导入菜单
+    Toolbar.tsx             搜索、状态 chips、标签筛选、展开/折叠、视图切换
+    SelectedLabelsBar.tsx   已选标签条 + AND/ANY + 清除
+    StatusBar.tsx           30px 状态栏（项目/隧道/已连接 + 快捷键提示）
+    TunnelWorkspace.tsx     筛选/分组/折叠/拖拽/批量编排（浮层状态在 App）
+    TunnelTable.tsx         列表视图（吸顶表头 + 项目组行）
+    TunnelCards.tsx         卡片视图网格
+    TunnelCard.tsx          单卡（状态点/名称/环境/路由/标签/底部操作）
+    ProjectGroupHeader.tsx  两视图共用组头（拖拽/折叠/汇总/健康条/批量）
+    LabelChip.tsx           标签 chip（色点 + 名称，可选删除）
+    LabelEditor.tsx         编辑器标签输入（chips/建议/IME/上限）
+    LabelFilterPopover.tsx  252px 标签筛选弹层
+    RowMenu.tsx             列表/卡片共用 ⋯ 菜单（重连/编辑/删除二次确认）
+    FloatingLayer.tsx       App 级浮层容器（定位夹取、外部点击/Esc/滚动关闭）
+    ResultBar.tsx           筛选结果条 + 全部连接/断开
+    StateDot.tsx            状态点（形状 + 颜色 + aria 文本）
+    EmptyState.tsx          空状态（含公钥提示）
+    Overlay.tsx             通用遮罩（编辑器/密码弹窗共用）
+    Icon.tsx                内联 SVG 图标集
+    TunnelEditor.tsx        新增/编辑隧道弹窗（表单/粘贴命令、标签）
+    PasswordModal.tsx       密码/用户名输入弹窗，公钥选择与上传
+    UpdateBar.tsx           发现新版本时的蓝色提示条
+    InstallGuide.tsx        安装放行指引（按平台显示）
+    SettingsModal.tsx       已删除（被 settings/SettingsPage.tsx 取代）
+    UploadKeyModal.tsx      已废弃（手动上传公钥流程），仅保留占位注释
+    settings/
+      SettingsPage.tsx      整页设置壳（吸顶头 + 176px 导航 + 六分区）
+      AppearanceSection.tsx 主题三卡
+      ListSection.tsx       默认视图两卡
+      LanguageSection.tsx   语言三选
+      ShortcutsSection.tsx  快捷键表 + 关闭行为说明
+      UpdateSection.tsx     版本/检查更新/安装指引折叠
+      AdvancedSection.tsx   数据目录/恢复默认/公钥说明
+      CopyField.tsx         复制路径 + 失败选中回退
 
 src-tauri/src/               后端（Rust）
-  lib.rs                     Tauri 入口：托盘、菜单、最小化拦截、command 注册
+  lib.rs                     Tauri 入口：托盘、macOS 应用菜单、窗口事件（关闭→轻量模式/最小化隐藏）、command 注册
+  lightweight.rs             窗口可见性与应用栏图标的唯一管理者（轻量模式状态机、托盘勾选项同步、全屏延迟隐藏）
   commands.rs                 #[tauri::command] 入口，前端 invoke 的对应实现，薄封装、委托给 manager/tunnel
   manager.rs                  TunnelManager：隧道生命周期（start/stop/reconnect）、运行时 handle 表、状态表
   tunnel.rs                   核心：连接、两阶段认证、端口转发、断线重连的状态机（见下方"认证与连接状态机"）
@@ -40,6 +81,8 @@ src-tauri/src/               后端（Rust）
 npm install            # 装前端依赖
 npm run tauri dev      # 开发模式（前端热重载 + Rust 后端）
 npm run build           # 仅前端：tsc 类型检查 + vite build
+npm test                # Vitest 纯函数测试（labels/filtering/forwards）
+npm run check:i18n      # zh/en key 对齐 + Msg 变体对齐
 npm run tauri build     # 出当前平台安装包，产物在 src-tauri/target/release/bundle/
 
 cd src-tauri
@@ -48,7 +91,7 @@ cargo test               # 跑 parser.rs 的解析单测
 cargo clippy --lib       # lint（manager.rs/parser.rs 有几条历史遗留的风格警告，属已知项，不必顺手修）
 ```
 
-改完前端 **务必** 跑 `npx tsc --noEmit`（或 `npm run build`）；改完 Rust **务必** 跑 `cargo build`（关注新增警告，`tunnel.rs` 应保持零警告）。
+改完前端 **务必** 跑 `npx tsc --noEmit`（或 `npm run build`）；改完 Rust **务必** 跑 `cargo build`（关注新增警告，`tunnel.rs` 应保持零警告）。涉及标签/筛选/排序时同时跑 `npm test`。
 
 ## 认证与连接状态机（`tunnel.rs`，改这部分前务必通读）
 
@@ -63,7 +106,7 @@ cargo clippy --lib       # lint（manager.rs/parser.rs 有几条历史遗留的�
 
 ## 前端反馈约定（`App.tsx` 的 banner 系统）
 
-- 所有用户可感知的失败必须通过 `notify("error"/"warn", msg)` 弹出**顶部常驻提示条**，只能点 ✕ 关闭，不会自动消失。`success` 级几秒后自动消失。多条堆叠，不互相覆盖。
+- 所有用户可感知的失败必须通过 `notify("error"/"warn", msg)` 弹出**顶部常驻提示条**，只能点 ✕ 关闭，不会自动消失。`success` / `info` 级几秒后自动消失。多条堆叠，不互相覆盖。`info` 只存在于前端（后端 `NoticePayload.level` 仍为 success/warn/error），用于 ⌘Q 防误触提示等非错误场景。
 - `App.tsx` 里还监听了隧道状态从非 Failed → Failed 的跳变，自动弹一条错误 banner（隧道名 + 原因），这是为了覆盖"密码输错/认证失败"这类后端异步才知道结果的场景——新增任何会导致隧道 `Failed` 的后端错误路径，不需要额外前端改动就会自动弹出。
 - 新增任何可能失败的操作（IPC 调用、表单校验之外的东西）时，记得接入 `notify`，不要只是 `console.error` 或静默失败。
 
@@ -97,6 +140,39 @@ cargo clippy --lib       # lint（manager.rs/parser.rs 有几条历史遗留的�
 1. **Publish 是应用内更新对用户生效的前提**：draft Release 的资产（含 latest.json）需鉴权才能访问，不 Publish 老用户永远检查不到更新。而 GitHub 的 `releases/latest/download` 只指向最新 **published** release——忘 Publish = 更新通道整体停摆。
 2. **版本三方一致**：tag、4 处版本号、latest.json 里的 version 必须一致（updater 按此对比），不一致会导致所有用户"永远提示升级"或"永不提示"。Publish 后 `curl -sL` 拉一次 latest.json 肉眼核对 version 与 4 个 platform 条目（darwin-aarch64 / darwin-x86_64 / windows-x86_64 / linux-x86_64，**每个都要有对应 .sig**，漏一个就有一类用户永远更新失败）。
 3. **签名私钥是更新通道的命根子**：`~/.tauri/portunnel.key`（GitHub Secret `TAURI_SIGNING_PRIVATE_KEY`，密码为空）。丢失后无法再签任何新版本、更新通道永久断绝，**GitHub Secrets 不算备份**。已有备份：macOS 登录钥匙串（服务名 `portunnel-updater-signing-key`，2026-12-10 存入并逐字节校验一致）；若原文件丢失，恢复命令：`printf '%s' "$(security find-generic-password -s portunnel-updater-signing-key -w)" > ~/.tauri/portunnel.key`。核对草稿 Release 时确认各平台更新产物（`.app.tar.gz.sig` / NSIS zip `.sig` / AppImage `.sig`）齐全。
+
+## 主题、视图与快捷键
+
+- 所有颜色只允许出现在 `src/styles/tokens.css`（token 定义）和 `src/lib/themePreview.ts`（主题预览示意色）。组件/CSS 内不得写颜色字面量；验收 grep：`grep -rnE '#[0-9a-fA-F]{3,8}\b|rgba?\(' src --include='*.tsx' --include='*.css' | grep -v 'src/styles/tokens.css'` 应为空。
+- 主题三态存 `localStorage["portunnel.theme"]`（`system|light|dark`，默认 `system`）：`system` 不设 `<html data-theme>`，由 `prefers-color-scheme` 跟随系统；显式 light/dark 设属性。`index.html` 的挂载前脚本负责首帧防闪烁，改键名/值必须与 `src/lib/prefs.ts` 同步。
+- 视图偏好存 `localStorage["portunnel.view"]`（`cards|list`，默认 `cards`）；工具栏与设置页两个入口共用 App 的 `view` 状态。
+- 搜索/状态/标签筛选与 AND/ANY 模式只存在 App 内存中，**不写 localStorage**；重启回到空。
+- 快捷键（当前范围）：`⌘N`/`Ctrl+N` 新增隧道、`⌘F`/`Ctrl+F` 或 `/` 聚焦搜索（在设置页会先回列表）、`⌘,`/`Ctrl+,` 开关设置页、`⌘M`/`Ctrl+M` 最小化到托盘、`⌘W`/`Ctrl+W` 进入轻量模式（macOS 由原生菜单触发）、`⌘Q`/`Ctrl+Q` 只弹提示、`⇧⌘Q`/`Ctrl+Shift+Q` 退出，`Esc` 按「浮层 → 编辑器 → 密码弹窗（取消=断开）→ 设置页返回」顺序关闭。映射实现集中在 `src/shortcuts.ts`，App 只注册一个 window keydown 监听。
+
+## 窗口生命周期与轻量模式（`lightweight.rs`）
+
+- **不变式：窗口可见 ⇒ 不处于轻量模式。** 所有显示窗口的路径（托盘左键、菜单「显示主窗口」、Dock 图标 Reopen、密码请求）都必须退出轻量模式并恢复应用栏图标。
+- 关闭按钮 / ⌘W → `CloseRequested` 拦截（`api.prevent_close()`）后进入轻量模式：隐藏窗口、macOS Dock（Win/Linux 任务栏）图标消失，托盘保留，隧道继续运行。最小化 / ⌘M 只隐藏窗口、保留应用栏图标。
+- macOS 上必须使用自定义应用菜单（`build_app_menu`）：默认菜单的预定义 Quit 走 `terminate:`，会绕过所有退出钩子；自定义后 ⌘Q 只弹提示，⇧⌘Q 才退出。Edit / Window / Help 子菜单与固定 id 必须保留（复制粘贴、全屏依赖它们）。
+- 托盘「轻量模式」用普通菜单项 + 文字前缀「✓」表示状态（`lightweight::menu_label` / `sync_menu_item`），不用原生 `CheckMenuItem`——后者在 macOS 状态栏菜单里的勾选标记不可靠。处理器以 `lightweight::is_enabled()` 为准，切换后同步文字；重建托盘菜单后旧句柄失效，必须覆盖 managed 状态里的句柄。
+- macOS 全屏时进入轻量模式：`set_fullscreen(false)` 是异步派发的，必须延迟约 600ms 再隐藏（代际计数作废待执行的隐藏），否则会残留空桌面；退出时恢复原全屏状态。
+- 隐藏期间收到密码请求：前端在 `onPasswordRequired` 调 `leaveLightweightMode`，后端 `ensure_visible` 再兜底唤出（原本可见时不抢焦点），避免密码框困在隐藏窗口里等满 5 分钟。
+- 全局菜单事件只能注册一个分发器（`on_menu_event` 同时接收应用菜单与托盘菜单事件），不要新增第二个。
+
+## 标签（labels）
+
+- `TunnelConfig.labels: Vec<String>`（Rust，`#[serde(default)]`）↔ `types.ts` 的 `labels?: string[]`；旧配置/旧导出缺省为空数组，`EXPORT_VERSION` 仍为 1。
+- 规范化唯一实现：Rust `model::normalize_labels`、TS `src/lib/labels.ts::normalizeLabels`，两边必须逐字等价。顺序：trim → 丢空 → 按 code point 截断 24 → 大小写不敏感去重（保留首次写法）→ 最多 8 个 → 保留输入顺序；幂等。
+- 后端只在四个入口规范化：`store::parse_tunnels`（加载）、`commands::add_tunnel`、`commands::update_tunnel`、`commands::import_tunnels`。**没有标签 CRUD 命令**，筛选完全在前端。
+- 标签颜色由 `labelHue`（djb2，哈希前小写）映射到 `--hue-1..8`，不存储颜色；项目色点复用同一哈希。
+- 两视图共用一条数据管线：`tunnels → matchesTunnel → sortWithinGroup → buildGroups`（`src/lib/filtering.ts`），不要在列表/卡片里各写一套筛选排序。
+
+## 页内设置
+
+- 设置是整页（`page === "settings"`），不是弹窗：顶栏与状态栏保留，工具栏隐藏；吸顶头返回 + 176px 左导航 + 内容最大宽 680。
+- 六分区：外观（主题三卡）/ 列表（默认视图）/ 语言与区域 / 快捷键与窗口（快捷键表、关闭行为说明）/ 更新（版本、检查、安装指引折叠）/ 高级（数据目录复制、恢复默认、公钥说明）。
+- 恢复默认只重置 theme=`system`、view=`cards`、language=`auto`，不碰隧道、标签、密码、筛选；两次点击确认（4 秒内）。
+- 数据目录由只读命令 `get_data_dir`（`store::data_dir_display`）提供，不要在前端硬编码平台路径。
 
 ## 其他约定
 

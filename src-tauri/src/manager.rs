@@ -5,7 +5,10 @@ use std::time::Duration;
 use tauri::Manager;
 use tokio::sync::mpsc;
 
-use crate::model::{ForwardSpec, PasswordResponse, TunnelConfig, TunnelInfo, TunnelState};
+use crate::model::{
+    jump_host_reference_count, ForwardSpec, JumpHost, PasswordResponse, TunnelConfig,
+    TunnelInfo, TunnelState,
+};
 use crate::probe::{self, PortStatus};
 use crate::tunnel::{self, PasswordSenders, StateMap, TunnelControl};
 
@@ -16,6 +19,8 @@ struct TunnelHandle {
 pub struct TunnelManager {
     /// Persistent configs (source of truth for storage)
     configs: Vec<TunnelConfig>,
+    /// Persistent jump host library (independent of running tunnels).
+    jump_hosts: Vec<JumpHost>,
     /// Runtime handles for running tunnels
     handles: HashMap<String, TunnelHandle>,
     /// Live state per tunnel (updated from tunnel tasks)
@@ -25,13 +30,35 @@ pub struct TunnelManager {
 }
 
 impl TunnelManager {
-    pub fn new(configs: Vec<TunnelConfig>) -> Self {
+    pub fn new(configs: Vec<TunnelConfig>, jump_hosts: Vec<JumpHost>) -> Self {
         Self {
             configs,
+            jump_hosts,
             handles: HashMap::new(),
             state_map: Arc::new(StdRwLock::new(HashMap::new())),
             password_senders: Arc::new(StdMutex::new(HashMap::new())),
         }
+    }
+
+    pub fn jump_hosts(&self) -> &[JumpHost] {
+        &self.jump_hosts
+    }
+
+    pub fn get_jump_host(&self, id: &str) -> Option<&JumpHost> {
+        self.jump_hosts.iter().find(|h| h.id == id)
+    }
+
+    pub fn set_jump_hosts(&mut self, hosts: Vec<JumpHost>) {
+        self.jump_hosts = hosts;
+    }
+
+    pub fn set_configs(&mut self, configs: Vec<TunnelConfig>) {
+        self.configs = configs;
+    }
+
+    /// Live reference count for delete protection (never persisted).
+    pub fn jump_host_usage(&self, id: &str) -> usize {
+        jump_host_reference_count(&self.configs, id)
     }
 
     pub fn list_tunnels(&self) -> Vec<TunnelInfo> {
@@ -207,18 +234,6 @@ impl TunnelManager {
             true
         } else {
             self.start_tunnel(id, app)
-        }
-    }
-
-    /// Stop all running tunnels, then restart them. For VPN switch scenarios.
-    pub fn reconnect_all(&mut self, app: &tauri::AppHandle) {
-        let ids: Vec<String> = self.handles.keys().cloned().collect();
-        for id in &ids {
-            self.stop_tunnel(id);
-        }
-        // Brief delay is handled by the tunnel tasks' reconnect backoff
-        for id in &ids {
-            self.start_tunnel(id, app);
         }
     }
 

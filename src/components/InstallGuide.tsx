@@ -9,7 +9,7 @@ const XATTR_COMMAND =
 
 const smallText: React.CSSProperties = {
   fontSize: 12,
-  color: "#d1d5db",
+  color: "var(--fg-2)",
   lineHeight: 1.6,
 };
 
@@ -53,9 +53,9 @@ function CopyButton({ text }: { text: string }) {
       style={{
         flexShrink: 0,
         padding: "3px 10px",
-        backgroundColor: "#1f2937",
-        color: state === "failed" ? "#fca5a5" : "#9ca3af",
-        border: "1px solid #374151",
+        backgroundColor: "var(--surface-3)",
+        color: state === "failed" ? "var(--danger)" : "var(--muted)",
+        border: "1px solid var(--line)",
         borderRadius: 4,
         fontSize: 11,
         cursor: "pointer",
@@ -87,10 +87,10 @@ export default function InstallGuide() {
 
   return (
     <div>
-      <div style={{ fontSize: 13, color: "#9ca3af", marginBottom: 8 }}>
+      <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 8 }}>
         {t("guide.title")}
       </div>
-      <div style={{ ...smallText, color: "#9ca3af", marginBottom: 8 }}>
+      <div style={{ ...smallText, color: "var(--muted)", marginBottom: 8 }}>
         {t("guide.intro")}
       </div>
 
@@ -112,7 +112,7 @@ export default function InstallGuide() {
                 <code
                   style={{
                     fontSize: 11,
-                    backgroundColor: "#111827",
+                    backgroundColor: "var(--bg)",
                     padding: "3px 8px",
                     borderRadius: 4,
                     wordBreak: "break-all",
@@ -140,7 +140,7 @@ export default function InstallGuide() {
       )}
 
       {showLinux && (
-        <div style={{ ...smallText, color: "#9ca3af" }}>
+        <div style={{ ...smallText, color: "var(--muted)" }}>
           {t("guide.linux.noAction")}
         </div>
       )}

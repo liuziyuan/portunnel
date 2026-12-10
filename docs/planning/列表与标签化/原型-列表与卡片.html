@@ -1,0 +1,2942 @@
+<title>portunnel 列表与卡片原型</title>
+<meta name="claude:search" content="portunnel 桌面应用的界面改版可交互原型。演示行列列表与卡片两种隧道视图、多标签筛选、明亮与暗黑两套配色，以及整页设置的分区设计。可以连接断开隧道、搜索、按标签筛选、折叠项目、切换视图和主题。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* ── Design tokens ───────────────────────────────────────────────────────────
+   Layout: a compact prototype console over a 1100×700 app canvas.
+   Color: cool neutral slate biased toward the functional blue accent; the
+   pink from the mole logo is kept for the brand mark only.
+   Type: the native UI stack (this is a desktop app prototype), mono for ports. */
+
+:root {
+  --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  --bg: #e9edf4;
+  --app-bg: #f1f4f9;
+  --surface: #ffffff;
+  --surface-2: #f7f9fc;
+  --surface-3: #edf1f7;
+  --line: #dde3ed;
+  --line-2: #c8d1e0;
+
+  --fg: #18202e;
+  --fg-2: #3b4658;
+  --muted: #657185;
+  --faint: #8a95a7;
+
+  --accent: #2355d4;
+  --accent-h: #1b47b5;
+  --accent-soft: #e6edfd;
+  --on-accent: #ffffff;
+
+  --ok: #0d7a48;
+  --ok-soft: #e3f5ea;
+  --ok-line: #b4dfc6;
+  --warn: #975a00;
+  --warn-soft: #fdf0da;
+  --warn-line: #efd2a0;
+  --danger: #bd2530;
+  --danger-soft: #fdeceb;
+  --danger-line: #f2c2c5;
+  --brand: #d35f79;
+
+  --chip-1: #7157e6;
+  --chip-2: #0c8f83;
+  --chip-3: #c0487a;
+  --chip-4: #3567d6;
+  --chip-5: #9a6a10;
+  --chip-6: #5f7a1e;
+  --chip-7: #b03f7f;
+  --chip-8: #0e7490;
+
+  --shadow: 0 1px 2px rgba(23, 32, 48, .05), 0 10px 30px rgba(23, 32, 48, .07);
+  --shadow-pop: 0 10px 30px rgba(23, 32, 48, .18);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #070b11;
+    --app-bg: #0c1119;
+    --surface: #131b26;
+    --surface-2: #171f2c;
+    --surface-3: #1d2735;
+    --line: #243043;
+    --line-2: #334158;
+    --fg: #eef2f8;
+    --fg-2: #c2ccda;
+    --muted: #93a0b2;
+    --faint: #6b788b;
+    --accent: #7ea3ff;
+    --accent-h: #9cb9ff;
+    --accent-soft: #1a2740;
+    --on-accent: #0a1020;
+    --ok: #3ddc84;
+    --ok-soft: #0d2a1d;
+    --ok-line: #1e5137;
+    --warn: #f3b544;
+    --warn-soft: #2a2010;
+    --warn-line: #5a4418;
+    --danger: #ff7d7d;
+    --danger-soft: #2b1517;
+    --danger-line: #5e2529;
+    --brand: #f08fa4;
+    --chip-1: #a493ff;
+    --chip-2: #2fd3bf;
+    --chip-3: #f07ba6;
+    --chip-4: #7ea3ff;
+    --chip-5: #e2aa45;
+    --chip-6: #a8bf5a;
+    --chip-7: #f07bc4;
+    --chip-8: #4cc7dd;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 14px 36px rgba(0, 0, 0, .42);
+    --shadow-pop: 0 12px 36px rgba(0, 0, 0, .55);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #070b11;
+  --app-bg: #0c1119;
+  --surface: #131b26;
+  --surface-2: #171f2c;
+  --surface-3: #1d2735;
+  --line: #243043;
+  --line-2: #334158;
+  --fg: #eef2f8;
+  --fg-2: #c2ccda;
+  --muted: #93a0b2;
+  --faint: #6b788b;
+  --accent: #7ea3ff;
+  --accent-h: #9cb9ff;
+  --accent-soft: #1a2740;
+  --on-accent: #0a1020;
+  --ok: #3ddc84;
+  --ok-soft: #0d2a1d;
+  --ok-line: #1e5137;
+  --warn: #f3b544;
+  --warn-soft: #2a2010;
+  --warn-line: #5a4418;
+  --danger: #ff7d7d;
+  --danger-soft: #2b1517;
+  --danger-line: #5e2529;
+  --brand: #f08fa4;
+  --chip-1: #a493ff;
+  --chip-2: #2fd3bf;
+  --chip-3: #f07ba6;
+  --chip-4: #7ea3ff;
+  --chip-5: #e2aa45;
+  --chip-6: #a8bf5a;
+  --chip-7: #f07bc4;
+  --chip-8: #4cc7dd;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 14px 36px rgba(0, 0, 0, .42);
+  --shadow-pop: 0 12px 36px rgba(0, 0, 0, .55);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+
+* { box-sizing: border-box; }
+button, input, select { font: inherit; }
+button { color: inherit; }
+svg { display: block; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 18px 30px;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.ic {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* ── Prototype console ─────────────────────────────────────────────────────── */
+
+.proto {
+  max-width: 1100px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.proto-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 2px 2px 0;
+}
+.pbrand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.pbrand .mark { flex: none; }
+.ptxt h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: .2px;
+  text-wrap: balance;
+}
+.ptxt p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+
+.pcontrols { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pseg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(20, 30, 50, .04);
+}
+.plabel {
+  padding: 0 7px 0 5px;
+  font-size: 11px;
+  letter-spacing: .3px;
+  color: var(--faint);
+}
+.pseg button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pseg button:hover { background: var(--surface-3); color: var(--fg-2); }
+.pseg button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.pbtn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pbtn:hover { background: var(--surface-3); color: var(--fg-2); }
+
+.stage { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.stagenote {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--faint);
+}
+
+/* ── App shell ─────────────────────────────────────────────────────────────── */
+
+.app {
+  position: relative;
+  width: 100%;
+  height: 700px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--app-bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.appbar {
+  flex: none;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px 0 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.mark { flex: none; }
+.bname { font-size: 16px; font-weight: 650; letter-spacing: .2px; white-space: nowrap; }
+.btag {
+  font-size: 11.5px;
+  color: var(--muted);
+  padding-left: 10px;
+  margin-left: 2px;
+  border-left: 1px solid var(--line);
+  white-space: nowrap;
+}
+.bactions { display: flex; align-items: center; gap: 2px; }
+
+.iconbtn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  flex: none;
+}
+.iconbtn:hover { background: var(--surface-3); color: var(--fg-2); }
+.iconbtn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 7px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn.primary {
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  padding: 7px 12px;
+  margin-left: 6px;
+}
+.btn.primary:hover { background: var(--accent-h); }
+.btn.secondary {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg-2);
+  padding: 7px 12px;
+  font-size: 12.5px;
+}
+.btn.secondary:hover { background: var(--surface-3); }
+.btn.danger-ghost {
+  border: 1px solid var(--danger-line);
+  background: transparent;
+  color: var(--danger);
+  padding: 7px 12px;
+  font-size: 12.5px;
+}
+.btn.danger-ghost:hover { background: var(--danger-soft); }
+.btn.danger-ghost.armed {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  font-weight: 600;
+}
+.btn:disabled { opacity: .6; cursor: default; }
+
+/* ── Toolbar ───────────────────────────────────────────────────────────────── */
+
+.toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.searchwrap { position: relative; display: flex; align-items: center; flex: 1 1 230px; max-width: 350px; }
+.searchwrap > .ic {
+  position: absolute;
+  left: 10px;
+  width: 15px;
+  height: 15px;
+  color: var(--faint);
+  pointer-events: none;
+}
+#search {
+  width: 100%;
+  height: 32px;
+  padding: 0 30px 0 31px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+  outline: none;
+}
+#search::placeholder { color: var(--faint); }
+#search:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.searchclear {
+  position: absolute;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--faint);
+  font-size: 14px;
+  cursor: pointer;
+}
+.searchclear.show { display: inline-flex; }
+.searchclear:hover { background: var(--surface-3); color: var(--fg-2); }
+
+.filters { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.fchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fchip:hover { background: var(--surface-3); color: var(--fg-2); }
+.fchip[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--line-2);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(20, 30, 50, .05);
+}
+.fchip .n { font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.fchip .st { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.st.connected { background: var(--ok); }
+.st.connecting { background: var(--warn); }
+.st.failed { background: var(--danger); }
+.st.disconnected { background: var(--faint); }
+
+.tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.textbtn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.textbtn:hover { background: var(--surface-3); color: var(--fg-2); }
+.viewswitch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.viewswitch button {
+  width: 30px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+}
+.viewswitch button:hover { color: var(--fg-2); }
+.viewswitch button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.viewswitch .ic { width: 15px; height: 15px; }
+
+/* ── Content ───────────────────────────────────────────────────────────────── */
+
+.content { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
+.content.settings-content { padding: 0; }
+.content::-webkit-scrollbar { width: 8px; }
+.content::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
+.content::-webkit-scrollbar-track { background: transparent; }
+
+.groups { display: flex; flex-direction: column; gap: 12px; }
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.phead {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  user-select: none;
+}
+.panel.collapsed .phead { border-bottom-color: transparent; }
+.caret { display: inline-flex; color: var(--faint); transition: transform .18s ease; }
+.caret .ic { width: 15px; height: 15px; }
+.panel.collapsed .caret { transform: rotate(-90deg); }
+.proj { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+.pdot { width: 8px; height: 8px; border-radius: 3px; background: var(--c, var(--faint)); flex: none; }
+.pcount { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+.pcount .bad { color: var(--danger); }
+.pcount .mid { color: var(--warn); }
+.health { display: inline-flex; gap: 2px; width: 56px; height: 5px; flex: none; }
+.health i { display: block; height: 100%; border-radius: 999px; background: var(--faint); min-width: 2px; }
+.health i.ok { background: var(--ok); }
+.health i.mid { background: var(--warn); }
+.health i.bad { background: var(--danger); }
+.spacer { flex: 1; }
+.paction {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg-2);
+  font-size: 12px;
+  padding: 4px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.paction:hover { background: var(--surface-3); }
+.paction .ic { width: 12px; height: 12px; }
+
+.rows { display: flex; flex-direction: column; }
+.titem { position: relative; border-top: 1px solid var(--line); }
+.titem:first-child { border-top: 0; }
+.trow {
+  display: grid;
+  grid-template-columns: 16px minmax(130px, 1.15fr) 84px minmax(150px, 1.5fr) minmax(112px, .9fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+}
+.trow:hover { background: var(--surface-2); }
+.titem.failed { background: linear-gradient(90deg, var(--danger-soft), transparent 55%); }
+.titem.failed::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--danger);
+}
+.dot { width: 8px; height: 8px; border-radius: 50%; justify-self: center; flex: none; }
+.dot.connected { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.dot.connecting { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); animation: pulse 1.8s ease-in-out infinite; }
+.dot.failed { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+.dot.disconnected { background: var(--faint); }
+@keyframes pulse { 50% { opacity: .4; } }
+
+.tname { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.tname .nm { font-size: 13px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.env {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.env.dev { background: var(--accent-soft); color: var(--accent); }
+.env.test { background: var(--warn-soft); color: var(--warn); }
+.port { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--fg-2); white-space: nowrap; }
+.target { font-family: var(--mono); font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jump { font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tactions { display: flex; align-items: center; gap: 4px; justify-self: end; }
+.rbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg-2);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rbtn:hover { background: var(--surface-3); }
+.rbtn.go { border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.rbtn.go:hover { background: var(--accent); color: var(--on-accent); }
+.rbtn.stop { color: var(--muted); }
+.rbtn .ic { width: 12px; height: 12px; }
+.morebtn {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+}
+.morebtn:hover { background: var(--surface-3); color: var(--fg-2); }
+.morebtn .ic { width: 15px; height: 15px; }
+.reason {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 8px 38px;
+  font-size: 11.5px;
+  color: var(--danger);
+  min-width: 0;
+}
+.reason .ic { width: 13px; height: 13px; }
+.reason .why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Sections, cards, label chips ─────────────────────────────────────────── */
+
+.sections { display: flex; flex-direction: column; gap: 20px; }
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 4px 9px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  user-select: none;
+}
+.section-head .caret .ic { width: 15px; height: 15px; }
+.cgroup.collapsed .section-head { border-bottom-color: transparent; }
+.cardgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.card:hover { border-color: var(--line-2); }
+.card.failed {
+  border-left: 2px solid var(--danger);
+  background: linear-gradient(90deg, var(--danger-soft), var(--surface) 52%);
+}
+.card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.card-title { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+.card-title .nm {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-top .morebtn { margin-left: auto; flex: none; }
+.card-fwd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.card-fwd .port { color: var(--accent); font-weight: 600; }
+.card-fwd .arrow { color: var(--faint); flex: none; }
+.card-fwd .target { color: var(--muted); flex: 1; min-width: 0; }
+.card-jump {
+  font-size: 11px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+.card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 2px;
+  min-width: 0;
+}
+.card-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.card-status.bad { color: var(--danger); }
+.card-status.mid { color: var(--warn); }
+.card-status .ic { width: 13px; height: 13px; flex: none; }
+.card-status .why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-foot .rbtn { margin-left: auto; flex: none; }
+
+.lchips { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
+.lchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: 120px;
+  padding: 1px 6px 1px 5px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.lchip .ld { width: 6px; height: 6px; border-radius: 50%; background: var(--lc, var(--faint)); flex: none; }
+.lchip.sel { background: var(--accent-soft); color: var(--accent); }
+.lchip .lx { font-size: 10px; color: var(--faint); margin-left: 1px; border: 0; background: transparent; padding: 0; cursor: pointer; }
+.lmore { flex: none; font-size: 10.5px; color: var(--faint); white-space: nowrap; }
+
+.labelbtn { gap: 5px; }
+.labelbtn .ic { width: 13px; height: 13px; }
+.labelbtn .n { min-width: 11px; text-align: center; }
+.tagbar {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+.tagbar .tblabel { font-size: 11.5px; color: var(--faint); }
+.tagbar .matchbtn,
+.tagbar .clear {
+  border: 0;
+  background: transparent;
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+.tagbar .matchbtn { color: var(--accent); }
+.tagbar .matchbtn:hover { background: var(--accent-soft); }
+.tagbar .clear { color: var(--muted); }
+.tagbar .clear:hover { background: var(--surface-3); color: var(--fg-2); }
+
+.labelpop {
+  position: fixed;
+  z-index: 95;
+  width: 252px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: var(--shadow-pop);
+}
+.labelpop .lp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 5px;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.labelpop .lp-head button {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.labelpop .lp-head button:hover { background: var(--accent-soft); }
+.labelpop .lp-list { max-height: 260px; overflow-y: auto; padding: 1px 0 4px; }
+.labelpop .lp-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg-2);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.labelpop .lp-row:hover { background: var(--surface-3); }
+.labelpop .lp-row[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.labelpop .lp-chk {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  color: transparent;
+  font-size: 10px;
+}
+.labelpop .lp-row[aria-pressed="true"] .lp-chk {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.labelpop .ld { width: 7px; height: 7px; border-radius: 50%; background: var(--lc, var(--faint)); flex: none; }
+.labelpop .lnum { margin-left: auto; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.labelpop .lp-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--faint);
+}
+.labelpop .lp-foot button {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.labelpop .lp-foot button:hover { background: var(--accent-soft); }
+.labelpop .lp-empty { padding: 14px 8px; text-align: center; font-size: 12px; color: var(--faint); }
+
+.resultbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 7px 11px;
+  border: 1px solid var(--accent-soft);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+}
+.resultbar .btn { margin-left: auto; padding: 4px 10px; font-size: 12px; }
+
+/* Table view */
+.tablewrap {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.tablewrap table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.tablewrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: .2px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.tablewrap thead th:first-child { border-top-left-radius: 9px; }
+.tablewrap thead th:last-child { border-top-right-radius: 9px; }
+.tablewrap tbody td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  vertical-align: middle;
+}
+.tablewrap tbody tr:last-child td { border-bottom: 0; }
+.trowtable:hover td { background: var(--surface-2); }
+.trowtable.failed { background: linear-gradient(90deg, var(--danger-soft), transparent 70%); }
+.trowtable.failed td:first-child { box-shadow: inset 2px 0 0 var(--danger); }
+.c-state { width: 34px; }
+.c-port { width: 96px; }
+.c-labels { width: 150px; }
+.c-jump { width: 150px; }
+.c-actions { width: 150px; text-align: right; }
+.td-actions { display: flex; justify-content: flex-end; gap: 4px; }
+.namecell { min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.namecell .nm { font-size: 12.5px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.reasonline { flex-basis: 100%; font-size: 11px; color: var(--danger); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grow td { background: var(--surface-2); padding: 5px 10px; }
+.grow-inner { display: flex; align-items: center; gap: 9px; cursor: pointer; user-select: none; }
+.grow-inner .gname { font-size: 12.5px; font-weight: 600; }
+.grow-inner .paction { margin-left: 2px; }
+.grow-inner .pcount { font-size: 11px; }
+
+/* Empty */
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 64px 20px; gap: 6px; }
+.empty .eic {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--faint);
+  margin-bottom: 4px;
+}
+.empty h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.empty p { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
+
+/* ── Settings ──────────────────────────────────────────────────────────────── */
+
+.settings { min-height: 100%; display: flex; flex-direction: column; }
+.set-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.set-head h2 { margin: 0; font-size: 15.5px; font-weight: 650; }
+.set-body { flex: 1; display: grid; grid-template-columns: 176px minmax(0, 1fr); align-items: start; }
+.set-nav {
+  position: sticky;
+  top: 53px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 10px;
+  border-right: 1px solid var(--line);
+  background: var(--surface-2);
+  align-self: stretch;
+}
+.navitem {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+.navitem:hover { background: var(--surface-3); color: var(--fg-2); }
+.navitem[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.navitem .ic { width: 16px; height: 16px; }
+.set-panel { padding: 24px 28px 40px; max-width: 680px; min-width: 0; }
+.set-section h3 { margin: 0 0 4px; font-size: 15px; font-weight: 650; }
+.set-desc { margin: 0 0 16px; font-size: 12.5px; line-height: 1.65; color: var(--muted); }
+.hint { margin: 14px 0 0; font-size: 11.5px; line-height: 1.6; color: var(--faint); }
+
+.themecards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.themecard, .listcard {
+  display: block;
+  width: 100%;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+}
+.themecard:hover, .listcard:hover { border-color: var(--line-2); }
+.themecard[aria-pressed="true"], .listcard[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.tc-preview {
+  position: relative;
+  height: 62px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.tc-preview .p-head { height: 15px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.tc-preview .p-body { display: flex; flex-direction: column; gap: 4px; padding: 6px; }
+.tc-preview .p-line { display: block; height: 5px; border-radius: 2px; background: var(--line-2); }
+.tc-preview .p-line.short { width: 62%; }
+.tc-preview.light { background: #f1f4f9; border-color: #d9e0ea; }
+.tc-preview.light .p-head { background: #ffffff; border-bottom-color: #dde3ed; }
+.tc-preview.light .p-line { background: #d3dbe7; }
+.tc-preview.dark { background: #0c1119; border-color: #273244; }
+.tc-preview.dark .p-head { background: #141b26; border-bottom-color: #273244; }
+.tc-preview.dark .p-line { background: #2b3749; }
+.tc-preview.split { display: flex; padding: 0; }
+.tc-preview .p-half { flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 6px; }
+.tc-preview .p-half.light { background: #f1f4f9; border-right: 1px solid var(--line); }
+.tc-preview .p-half.light .p-line { display: block; height: 5px; border-radius: 2px; background: #d3dbe7; }
+.tc-preview .p-half.dark { background: #0c1119; }
+.tc-preview .p-half.dark .p-line { display: block; height: 5px; border-radius: 2px; background: #2b3749; }
+.tc-preview .p-half .p-line.short { width: 62%; }
+.tc-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 7px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--fg-2);
+}
+.tc-label .ic { width: 14px; height: 14px; color: var(--accent); display: none; }
+.themecard[aria-pressed="true"] .tc-label .ic,
+.listcard[aria-pressed="true"] .tc-label .ic { display: block; }
+
+.listcards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.lc-thumb {
+  height: 112px;
+  padding: 6px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--app-bg);
+}
+.lc-desc { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.55; color: var(--muted); }
+.thumb-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.thumb-phead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 13px;
+  padding: 0 5px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+}
+.thumb-dot { width: 4px; height: 4px; border-radius: 2px; flex: none; }
+.thumb-line { display: block; height: 3px; border-radius: 2px; background: var(--line-2); flex: none; }
+.thumb-sum, .thumb-end { display: flex; margin-left: auto; }
+.thumb-row { display: flex; align-items: center; gap: 4px; padding: 4px 5px; border-top: 1px solid var(--line); }
+.thumb-row:first-child { border-top: 0; }
+.thumb-thead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 5px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+}
+.thumb-trow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-top: 0;
+  background: var(--surface);
+}
+.thumb-trow:last-child { border-radius: 0 0 4px 4px; }
+.thumb-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.thumb-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.thumb-card-top { display: flex; align-items: center; gap: 4px; }
+.thumb-card-lines { display: flex; flex-direction: column; gap: 3px; }
+.thumb-labels { display: flex; gap: 3px; margin-top: 1px; }
+.thumb-lbl { width: 10px; height: 4px; border-radius: 2px; opacity: .75; }
+
+.select {
+  height: 34px;
+  min-width: 220px;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+}
+
+.rowcard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  margin-bottom: 10px;
+}
+.rowlabel { font-size: 12.5px; font-weight: 550; color: var(--fg-2); }
+.rowdesc { margin-top: 3px; font-size: 11.5px; line-height: 1.55; color: var(--muted); max-width: 380px; }
+.version { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+.version b { font-family: var(--mono); font-weight: 600; color: var(--fg); }
+.version .tag {
+  font-size: 10px;
+  letter-spacing: .3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: var(--muted);
+}
+.row-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.updated { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ok); }
+.updated .ic { width: 14px; height: 14px; }
+.path { margin-top: 3px; font-family: var(--mono); font-size: 11.5px; color: var(--fg-2); overflow-wrap: anywhere; }
+
+.guide { margin-top: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); overflow: hidden; }
+.guide summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  color: var(--fg-2);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.guide summary::-webkit-details-marker { display: none; }
+.guide .caret .ic { transform: rotate(-90deg); transition: transform .18s ease; }
+.guide[open] .caret .ic { transform: none; }
+.guide-body { padding: 0 14px 14px; font-size: 12.5px; line-height: 1.7; color: var(--muted); }
+.guide-body p { margin: 0; }
+.guide-body p + p { margin-top: 8px; }
+.codebox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+  padding: 6px 7px 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.codebox code { font-family: var(--mono); font-size: 11px; color: var(--fg-2); flex: 1 1 auto; min-width: 0; overflow-x: auto; white-space: nowrap; }
+.codebox .iconbtn { width: 26px; height: 26px; margin-left: auto; }
+.codebox .iconbtn .ic { width: 14px; height: 14px; }
+
+/* ── Status bar ────────────────────────────────────────────────────────────── */
+
+.statusbar {
+  flex: none;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11.5px;
+  color: var(--faint);
+}
+#status-left { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#status-right { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+kbd {
+  display: inline-block;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+/* ── Popover menu ──────────────────────────────────────────────────────────── */
+
+.rowmenu {
+  position: fixed;
+  z-index: 90;
+  width: 172px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.rowmenu button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg-2);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.rowmenu button:hover { background: var(--surface-3); }
+.rowmenu button.danger { color: var(--danger); }
+.rowmenu button.danger:hover { background: var(--danger-soft); }
+.rowmenu .ic { width: 14px; height: 14px; }
+.msep { height: 1px; margin: 4px 6px; background: var(--line); }
+.mconfirm { padding: 8px 9px; font-size: 12px; line-height: 1.55; color: var(--fg-2); }
+.macts { display: flex; gap: 6px; margin-top: 9px; }
+.macts button {
+  flex: 1;
+  justify-content: center;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg-2);
+  padding: 5px 8px;
+  font-size: 12px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.macts button.danger { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+
+/* ── Toasts ────────────────────────────────────────────────────────────────── */
+
+.toasts {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(340px, calc(100vw - 32px));
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  color: var(--fg-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  transition: opacity .2s ease, transform .2s ease;
+}
+.toast .ic { width: 14px; height: 14px; color: var(--ok); }
+
+/* ── Responsive ────────────────────────────────────────────────────────────── */
+
+@media (max-width: 980px) {
+  .trow { grid-template-columns: 16px minmax(110px, 1.2fr) 78px minmax(130px, 1.3fr) auto; }
+  .jump { display: none; }
+}
+
+@media (max-width: 760px) {
+  .app { height: auto; }
+  .content { overflow: visible; }
+  .tablewrap thead th { position: static; }
+  .btag { display: none; }
+  .toolbar { padding: 10px 12px; }
+  .tools { margin-left: 0; width: 100%; justify-content: space-between; }
+  .set-body { grid-template-columns: 1fr; }
+  .set-nav {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+    align-self: auto;
+    padding: 8px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .navitem { white-space: nowrap; }
+  .set-panel { padding: 20px 16px 32px; max-width: none; }
+  .set-head { position: static; padding: 11px 14px; }
+  .trow { grid-template-columns: 16px 1fr auto; row-gap: 3px; align-items: start; padding: 9px 12px; }
+  .trow .dot { grid-column: 1; grid-row: 1; margin-top: 5px; }
+  .tname { grid-column: 2; grid-row: 1; }
+  .port { grid-column: 2; grid-row: 2; }
+  .target { grid-column: 2; grid-row: 3; }
+  .tactions { grid-column: 3; grid-row: 1 / span 3; align-self: start; }
+  .reason { padding: 0 12px 9px 30px; }
+}
+
+@media (max-width: 640px) {
+  .statusbar #status-right { display: none; }
+  .btn.primary span { display: none; }
+  .btn.primary { padding: 7px 9px; }
+  .themecards { grid-template-columns: 1fr; }
+  .listcards { grid-template-columns: 1fr; }
+  .c-actions { width: 116px; }
+  .c-port { width: 78px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l11-7z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 9v5"/><path d="M12 17.5v.01"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 21V9M7 14l5-5 5 5"/><path d="M4 5h16"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4 11 3.8a2 2 0 0 0-1.4-.6H4a1 1 0 0 0-1 1v5.6a2 2 0 0 0 .6 1.4l9.6 9.6a2 2 0 0 0 2.8 0l4.6-4.6a2 2 0 0 0 0-2.8Z"/><circle cx="7.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/></symbol>
+  </defs>
+</svg>
+
+<div class="proto">
+  <header class="proto-head">
+    <div class="pbrand">
+      <span class="mark">
+        <svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">
+          <defs><linearGradient id="mg1" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="#4A5C72"/><stop offset="1" stop-color="#2E3B4C"/></linearGradient></defs>
+          <rect width="48" height="48" rx="11" fill="url(#mg1)"/>
+          <ellipse cx="24" cy="25.5" rx="12.5" ry="11.5" fill="#AEB9C6"/>
+          <ellipse cx="24" cy="30" rx="8" ry="6.2" fill="#DDE4EB"/>
+          <circle cx="19.2" cy="22.8" r="1.3" fill="#2C3642"/>
+          <circle cx="28.8" cy="22.8" r="1.3" fill="#2C3642"/>
+          <ellipse cx="24" cy="27" rx="2.3" ry="1.7" fill="#F08FA4"/>
+          <path d="M22.9 29.6h2.2v4.2a1.1 1.1 0 0 1-2.2 0z" fill="#fff"/>
+        </svg>
+      </span>
+      <div class="ptxt">
+        <h1 data-i18n="proto.title">portunnel 界面改版原型</h1>
+        <p data-i18n="proto.sub">双列表形态 · 明亮与暗黑配色 · 整页设置</p>
+      </div>
+    </div>
+    <div class="pcontrols">
+      <div class="pseg" role="group" aria-label="主题">
+        <span class="plabel" data-i18n="proto.theme">主题</span>
+        <button type="button" data-theme-opt="system" aria-pressed="true" data-i18n="proto.system">系统</button>
+        <button type="button" data-theme-opt="light" aria-pressed="false" data-i18n="proto.light">明亮</button>
+        <button type="button" data-theme-opt="dark" aria-pressed="false" data-i18n="proto.dark">暗黑</button>
+      </div>
+      <div class="pseg" role="group" aria-label="视图">
+        <span class="plabel" data-i18n="proto.list">视图</span>
+        <button type="button" data-view-opt="list" aria-pressed="false" data-i18n="proto.listView">列表</button>
+        <button type="button" data-view-opt="cards" aria-pressed="true" data-i18n="proto.cards">卡片</button>
+      </div>
+      <button type="button" class="pbtn" id="proto-reset" data-i18n="proto.reset">重置</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div class="app" id="app">
+      <header class="appbar">
+        <div class="brand">
+          <span class="mark">
+            <svg viewBox="0 0 48 48" width="27" height="27" aria-hidden="true">
+              <defs><linearGradient id="mg2" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="#4A5C72"/><stop offset="1" stop-color="#2E3B4C"/></linearGradient></defs>
+              <rect width="48" height="48" rx="11" fill="url(#mg2)"/>
+              <ellipse cx="24" cy="25.5" rx="12.5" ry="11.5" fill="#AEB9C6"/>
+              <ellipse cx="24" cy="30" rx="8" ry="6.2" fill="#DDE4EB"/>
+              <circle cx="19.2" cy="22.8" r="1.3" fill="#2C3642"/>
+              <circle cx="28.8" cy="22.8" r="1.3" fill="#2C3642"/>
+              <ellipse cx="24" cy="27" rx="2.3" ry="1.7" fill="#F08FA4"/>
+              <path d="M22.9 29.6h2.2v4.2a1.1 1.1 0 0 1-2.2 0z" fill="#fff"/>
+            </svg>
+          </span>
+          <span class="bname">portunnel</span>
+          <span class="btag" data-i18n="app.tagline">本地端口转发</span>
+        </div>
+        <div class="bactions">
+          <button type="button" class="iconbtn" id="btn-reconnect-all" data-i18n-title="header.reconnectAll" title="全部重连">
+            <svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>
+          </button>
+          <button type="button" class="iconbtn" id="btn-more" data-i18n-title="header.more" title="更多">
+            <svg class="ic" aria-hidden="true"><use href="#i-more"/></svg>
+          </button>
+          <button type="button" class="iconbtn" id="btn-settings" data-i18n-title="header.settings" title="设置">
+            <svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>
+          </button>
+          <button type="button" class="btn primary" id="btn-add">
+            <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="header.add">新增隧道</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="toolbar" id="toolbar">
+        <div class="searchwrap">
+          <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="search" type="text" autocomplete="off" spellcheck="false" placeholder="搜索名称、项目、主机或端口">
+          <button type="button" class="searchclear" id="search-clear" aria-label="清除搜索">✕</button>
+        </div>
+        <div class="filters" id="filters"></div>
+        <button type="button" class="fchip labelbtn" id="btn-labels" aria-pressed="false" data-i18n-title="filter.labelsTitle" title="按标签筛选">
+          <svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg><span data-i18n="filter.labels">标签</span><span class="n" id="label-count">0</span>
+        </button>
+        <div class="tools">
+          <button type="button" class="textbtn" id="btn-expand"></button>
+          <div class="viewswitch" role="group" aria-label="视图">
+            <button type="button" data-viewbtn="list" aria-pressed="false" data-i18n-title="proto.listTitle" title="行列列表">
+              <svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>
+            </button>
+            <button type="button" data-viewbtn="cards" aria-pressed="true" data-i18n-title="proto.cardsTitle" title="卡片">
+              <svg class="ic" aria-hidden="true"><use href="#i-grid"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="tagbar" id="tagbar" hidden></div>
+      </div>
+
+      <main class="content" id="content"></main>
+
+      <footer class="statusbar">
+        <span id="status-left"></span>
+        <span id="status-right"></span>
+      </footer>
+    </div>
+    <p class="stagenote" data-i18n="proto.note">按默认窗口 1100 × 700 绘制。可用交互：连接与断开、搜索和状态筛选、折叠分组、切换视图与主题、设置各分区。隧道编辑与导入导出不在本次原型范围。</p>
+  </main>
+</div>
+
+<div id="rowmenu" class="rowmenu" role="menu" hidden></div>
+<div id="labelpop" class="labelpop" hidden></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ── i18n ─────────────────────────────────────────────────────────────────── */
+
+  var TR = {
+    zh: {
+      "proto.title": "portunnel 列表与卡片原型",
+      "proto.sub": "列表与卡片两种视图 · 明亮与暗黑配色 · 整页设置",
+      "proto.theme": "主题",
+      "proto.list": "视图",
+      "proto.system": "系统",
+      "proto.light": "明亮",
+      "proto.dark": "暗黑",
+      "proto.listView": "列表",
+      "proto.cards": "卡片",
+      "proto.listTitle": "行列列表",
+      "proto.cardsTitle": "卡片",
+      "proto.reset": "重置",
+      "proto.note": "按默认窗口 1100 × 700 绘制。可用交互：连接与断开、搜索、状态与标签筛选、折叠项目、切换列表与卡片、主题、设置各分区。隧道编辑与导入导出不在本次原型范围。",
+      "app.tagline": "本地端口转发",
+      "header.more": "更多",
+      "header.settings": "设置",
+      "header.add": "新增隧道",
+      "header.export": "导出配置",
+      "header.import": "导入配置",
+      "header.reconnectAll": "全部重连",
+      "search.placeholder": "搜索名称、项目、主机或端口",
+      "filter.all": "全部",
+      "filter.connected": "已连接",
+      "filter.connecting": "连接中",
+      "filter.failed": "失败",
+      "filter.disconnected": "未连接",
+      "filter.labels": "标签",
+      "filter.labelsTitle": "按标签筛选",
+      "filter.selected": "已选标签",
+      "filter.matchAll": "同时包含",
+      "filter.matchAny": "任一",
+      "filter.clear": "清除",
+      "result.count": "{n} 条结果",
+      "result.allConnect": "全部连接",
+      "result.allDisconnect": "全部断开",
+      "label.more": "+{n}",
+      "labelPop.title": "按标签筛选",
+      "labelPop.clear": "清除",
+      "labelPop.empty": "还没有标签",
+      "labelPop.foot": "已选 {n} 个",
+      "tool.expandAll": "展开全部",
+      "tool.collapseAll": "折叠全部",
+      "table.name": "名称",
+      "table.labels": "标签",
+      "table.port": "本地端口",
+      "table.target": "目标",
+      "table.jump": "跳板机",
+      "table.actions": "操作",
+      "state.connected": "已连接",
+      "state.connecting": "连接中",
+      "state.reconnecting": "重连中",
+      "state.password": "等待密码",
+      "state.disconnected": "未连接",
+      "state.failed": "失败",
+      "act.connect": "连接",
+      "act.disconnect": "断开",
+      "act.reconnect": "重连",
+      "act.edit": "编辑",
+      "act.delete": "删除",
+      "act.confirmDelete": "确认删除",
+      "act.cancel": "取消",
+      "group.connected": "{n}/{total} 已连接",
+      "group.failed": "{n} 失败",
+      "group.connecting": "{n} 连接中",
+      "group.allConnect": "全部连接",
+      "group.allDisconnect": "全部断开",
+      "group.expand": "展开",
+      "group.collapse": "折叠",
+      "search.clear": "清除搜索",
+      "empty.noMatch": "没有匹配的隧道",
+      "empty.noMatchSub": "换个关键词，或清除当前筛选。",
+      "empty.clear": "清除筛选",
+      "status.summary": "{groups} 个项目 · {tunnels} 条隧道 · {connected} 条已连接",
+      "status.search": "搜索",
+      "status.settings": "设置",
+      "toast.editor": "本次原型未包含隧道编辑表单",
+      "toast.transfer": "导入导出沿用现有流程，本次原型未接入文件对话框",
+      "toast.copied": "已复制",
+      "toast.reset": "已恢复默认设置",
+      "toast.latest": "已是最新版本",
+      "settings.title": "设置",
+      "settings.back": "返回",
+      "nav.appearance": "外观",
+      "nav.list": "列表",
+      "nav.language": "语言与区域",
+      "nav.update": "更新",
+      "nav.advanced": "高级",
+      "set.theme.title": "主题",
+      "set.theme.desc": "选择界面配色。跟随系统会随系统外观自动切换，也可以固定为明亮或暗黑。",
+      "set.theme.system": "跟随系统",
+      "set.theme.light": "明亮",
+      "set.theme.dark": "暗黑",
+      "set.theme.note": "切换立即生效，不需要重启应用。",
+      "set.list.title": "默认视图",
+      "set.list.desc": "两种视图共用同一份数据、搜索和筛选条件，随时可以切换。列表适合快速扫读和对比端口，卡片适合看标签与状态。",
+      "set.list.list": "行列列表",
+      "set.list.listDesc": "一行一条，列对齐，适合快速扫读和对比端口。",
+      "set.list.cards": "卡片",
+      "set.list.cardsDesc": "每条隧道一张卡，标签和失败原因更醒目。",
+      "set.list.note": "切换立即生效，偏好保存在本机。工具栏右侧也提供快捷切换。",
+      "set.lang.title": "显示语言",
+      "set.lang.desc": "界面语言，切换后立即生效，托盘菜单会同步更新。",
+      "set.lang.note": "语言偏好保存在本机。",
+      "set.update.title": "更新",
+      "set.update.version": "当前版本",
+      "set.update.tag": "原型",
+      "set.update.check": "检查更新",
+      "set.update.checking": "检查中…",
+      "set.update.latest": "已是最新版本",
+      "set.update.guide": "安装放行指引",
+      "set.update.mac1": "首次打开如果被系统拦截：打开「系统设置 → 隐私与安全性」，在页面底部点「仍要打开」。",
+      "set.update.mac2": "也可以在终端执行下面的命令，移除下载文件的隔离标记：",
+      "set.update.win1": "首次运行如果被 Windows 拦截：点「更多信息」，再点「仍要运行」。",
+      "set.adv.title": "高级",
+      "set.adv.dataDir": "数据目录",
+      "set.adv.copy": "复制路径",
+      "set.adv.prefs": "偏好设置",
+      "set.adv.reset": "恢复默认设置",
+      "set.adv.confirm": "再次点击确认",
+      "set.adv.note": "恢复默认会重置主题、列表视图和语言，不会影响隧道配置。"
+    },
+    en: {
+      "proto.title": "portunnel list and card prototype",
+      "proto.sub": "List and card views · light and dark · full-page settings",
+      "proto.theme": "Theme",
+      "proto.list": "View",
+      "proto.system": "System",
+      "proto.light": "Light",
+      "proto.dark": "Dark",
+      "proto.listView": "List",
+      "proto.cards": "Cards",
+      "proto.listTitle": "Row list",
+      "proto.cardsTitle": "Cards",
+      "proto.reset": "Reset",
+      "proto.note": "Drawn at the default 1100 × 700 window. Working parts: connect and disconnect, search, status and label filters, project folding, list and card views, theme, and every settings section. The tunnel editor and import/export are outside this prototype.",
+      "app.tagline": "Local port forwarding",
+      "header.more": "More",
+      "header.settings": "Settings",
+      "header.add": "New tunnel",
+      "header.export": "Export config",
+      "header.import": "Import config",
+      "header.reconnectAll": "Reconnect all",
+      "search.placeholder": "Search name, project, host or port",
+      "filter.all": "All",
+      "filter.connected": "Connected",
+      "filter.connecting": "Connecting",
+      "filter.failed": "Failed",
+      "filter.disconnected": "Disconnected",
+      "filter.labels": "Labels",
+      "filter.labelsTitle": "Filter by label",
+      "filter.selected": "Selected labels",
+      "filter.matchAll": "Match all",
+      "filter.matchAny": "Match any",
+      "filter.clear": "Clear",
+      "result.count": "{n} results",
+      "result.allConnect": "Connect all",
+      "result.allDisconnect": "Disconnect all",
+      "label.more": "+{n}",
+      "labelPop.title": "Filter by label",
+      "labelPop.clear": "Clear",
+      "labelPop.empty": "No labels yet",
+      "labelPop.foot": "{n} selected",
+      "tool.expandAll": "Expand all",
+      "tool.collapseAll": "Collapse all",
+      "table.name": "Name",
+      "table.labels": "Labels",
+      "table.port": "Local port",
+      "table.target": "Target",
+      "table.jump": "Jump host",
+      "table.actions": "Actions",
+      "state.connected": "Connected",
+      "state.connecting": "Connecting",
+      "state.reconnecting": "Reconnecting",
+      "state.password": "Password needed",
+      "state.disconnected": "Disconnected",
+      "state.failed": "Failed",
+      "act.connect": "Connect",
+      "act.disconnect": "Disconnect",
+      "act.reconnect": "Reconnect",
+      "act.edit": "Edit",
+      "act.delete": "Delete",
+      "act.confirmDelete": "Delete",
+      "act.cancel": "Cancel",
+      "group.connected": "{n}/{total} connected",
+      "group.failed": "{n} failed",
+      "group.connecting": "{n} connecting",
+      "group.allConnect": "Connect all",
+      "group.allDisconnect": "Disconnect all",
+      "group.expand": "Expand",
+      "group.collapse": "Collapse",
+      "search.clear": "Clear search",
+      "empty.noMatch": "No matching tunnels",
+      "empty.noMatchSub": "Try another keyword, or clear the current filters.",
+      "empty.clear": "Clear filters",
+      "status.summary": "{groups} projects · {tunnels} tunnels · {connected} connected",
+      "status.search": "Search",
+      "status.settings": "Settings",
+      "toast.editor": "The tunnel editor is outside this prototype",
+      "toast.transfer": "Import and export keep the existing flow; the file dialog is not wired here",
+      "toast.copied": "Copied",
+      "toast.reset": "Defaults restored",
+      "toast.latest": "You are up to date",
+      "settings.title": "Settings",
+      "settings.back": "Back",
+      "nav.appearance": "Appearance",
+      "nav.list": "List",
+      "nav.language": "Language",
+      "nav.update": "Updates",
+      "nav.advanced": "Advanced",
+      "set.theme.title": "Theme",
+      "set.theme.desc": "Choose the interface palette. Follow system switches with your OS appearance, or pin light or dark.",
+      "set.theme.system": "Follow system",
+      "set.theme.light": "Light",
+      "set.theme.dark": "Dark",
+      "set.theme.note": "Applies immediately; no restart needed.",
+      "set.list.title": "Default view",
+      "set.list.desc": "Both views share the same data, search and filters, and you can switch at any time. The list is for scanning and comparing ports; cards make labels and state stand out.",
+      "set.list.list": "Row list",
+      "set.list.listDesc": "One row per tunnel with aligned columns, good for scanning and comparing ports.",
+      "set.list.cards": "Cards",
+      "set.list.cardsDesc": "One card per tunnel; labels and failure reasons stand out.",
+      "set.list.note": "Applies immediately and is saved on this machine. The toolbar also has a quick switch.",
+      "set.lang.title": "Display language",
+      "set.lang.desc": "Interface language. Applies immediately and updates the tray menu too.",
+      "set.lang.note": "Saved on this machine.",
+      "set.update.title": "Updates",
+      "set.update.version": "Version",
+      "set.update.tag": "Prototype",
+      "set.update.check": "Check for updates",
+      "set.update.checking": "Checking…",
+      "set.update.latest": "You are up to date",
+      "set.update.guide": "Install bypass guide",
+      "set.update.mac1": "If macOS blocks the first launch: open System Settings → Privacy & Security, then click “Open Anyway” at the bottom.",
+      "set.update.mac2": "You can also remove the quarantine flag from a terminal:",
+      "set.update.win1": "If Windows blocks the first run: click “More info”, then “Run anyway”.",
+      "set.adv.title": "Advanced",
+      "set.adv.dataDir": "Data directory",
+      "set.adv.copy": "Copy path",
+      "set.adv.prefs": "Preferences",
+      "set.adv.reset": "Restore defaults",
+      "set.adv.confirm": "Click again to confirm",
+      "set.adv.note": "Restoring defaults resets the theme, list view and language. Tunnel configs are not touched."
+    }
+  };
+
+  /* ── Seed data ────────────────────────────────────────────────────────────── */
+
+  var PROJECTS = ["订单中心", "支付网关", "用户中心", "数据平台", "消息队列", "风控引擎", "运营后台"];
+  var JUMP_A = "jumper-a.corp.example";
+  var JUMP_B = "jumper-b.corp.example";
+
+  // Custom, multi-valued labels. Project and environment stay structural:
+  // project is the single-valued section, environment a fixed chip.
+  var SEED_LABELS = {
+    t01: ["db", "常用"],
+    t02: ["api", "常用"],
+    t03: ["cache"],
+    t04: ["db"],
+    t05: ["api"],
+    t06: ["db", "常用"],
+    t07: ["api"],
+    t08: ["db", "分析"],
+    t09: ["mq", "分析"],
+    t10: ["mq", "控制台"],
+    t11: ["mq"],
+    t12: ["db"],
+    t13: ["api"],
+    t14: ["db", "常用"],
+    t15: ["web", "常用"]
+  };
+  var LABEL_ORDER = ["db", "api", "cache", "mq", "web", "分析", "控制台", "常用"];
+  var LABEL_HUE = {
+    db: 2, api: 1, cache: 5, mq: 3, web: 4, "分析": 8, "控制台": 6, "常用": 7
+  };
+
+  function mk(id, name, project, env, jump, port, target, state, reason) {
+    return { id: id, name: name, project: project, env: env, jump: jump, port: port, target: target, state: state, reason: reason || null };
+  }
+
+  function seedTunnels() {
+    var list = [
+      mk("t01", "订单库", "订单中心", "DEV", JUMP_A, 15432, "pg-order-dev.internal:5432", "Connected"),
+      mk("t02", "订单 API", "订单中心", "DEV", JUMP_A, 18080, "order-api-dev.internal:8080", "Connected"),
+      mk("t03", "订单 Redis", "订单中心", "DEV", JUMP_A, 16379, "redis-order-dev.internal:6379", "Disconnected"),
+      mk("t04", "支付库", "支付网关", "DEV", JUMP_B, 25432, "pg-pay-dev.internal:5432", "Connected"),
+      mk("t05", "支付回调", "支付网关", "DEV", JUMP_B, 28081, "pay-callback-dev.internal:8081", "Failed", "跳板机认证失败：用户名或密码错误"),
+      mk("t06", "用户库", "用户中心", "TEST", JUMP_A, 35432, "pg-user-test.internal:5432", "Connected"),
+      mk("t07", "用户服务", "用户中心", "TEST", JUMP_A, 38082, "user-svc-test.internal:8080", "Disconnected"),
+      mk("t08", "ClickHouse", "数据平台", "DEV", JUMP_A, 19000, "ck-dev.internal:9000", "Connected"),
+      mk("t09", "Kafka", "数据平台", "DEV", JUMP_B, 19092, "kafka-dev.internal:9092", "Connecting"),
+      mk("t10", "RabbitMQ 管理台", "消息队列", "DEV", JUMP_A, 15672, "rabbitmq-dev.internal:15672", "Connected"),
+      mk("t11", "核心交换机", "消息队列", "DEV", JUMP_A, 25672, "rabbit-core-dev.internal:5672", "Connected"),
+      mk("t12", "风控库", "风控引擎", "DEV", JUMP_A, 45432, "pg-risk-dev.internal:5432", "Failed", "连接超时：15 秒内跳板机无响应"),
+      mk("t13", "风控规则", "风控引擎", "DEV", JUMP_A, 48083, "risk-rule-dev.internal:8083", "Disconnected"),
+      mk("t14", "运营库", "运营后台", "TEST", JUMP_A, 55432, "pg-ops-test.internal:5432", "Connected"),
+      mk("t15", "运营前端", "运营后台", "TEST", JUMP_B, 15300, "ops-web-test.internal:3000", "Connected")
+    ];
+    list.forEach(function (x) {
+      x.labels = (SEED_LABELS[x.id] || []).slice();
+    });
+    return list;
+  }
+
+  var BUCKET = {
+    Connected: "connected",
+    Connecting: "connecting",
+    Reconnecting: "connecting",
+    PasswordRequired: "connecting",
+    Failed: "failed",
+    Disconnected: "disconnected"
+  };
+  var STATE_KEY = {
+    Connected: "connected",
+    Connecting: "connecting",
+    Reconnecting: "reconnecting",
+    PasswordRequired: "password",
+    Failed: "failed",
+    Disconnected: "disconnected"
+  };
+  var FILTERS = ["all", "connected", "connecting", "failed", "disconnected"];
+  var isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+  /* ── State ────────────────────────────────────────────────────────────────── */
+
+  var S = {
+    theme: "system",
+    view: "cards",
+    lang: "zh",
+    query: "",
+    filter: "all",
+    labels: [],
+    labelMatch: "all",
+    labelPop: false,
+    collapsed: {},
+    tunnels: seedTunnels(),
+    settings: false,
+    section: "appearance",
+    resetArmed: false,
+    updateBusy: false
+  };
+  var timers = {};
+  var menuOpen = null;
+  var resetTimer = null;
+  var lastListCols = "";
+
+  /* ── Helpers ──────────────────────────────────────────────────────────────── */
+
+  var $ = function (sel) { return document.querySelector(sel); };
+  var $$ = function (sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); };
+  var contentEl = $("#content");
+  var toolbarEl = $("#toolbar");
+  var searchEl = $("#search");
+  var searchClear = $("#search-clear");
+  var filtersEl = $("#filters");
+  var expandBtn = $("#btn-expand");
+  var settingsBtn = $("#btn-settings");
+  var labelBtn = $("#btn-labels");
+  var labelCount = $("#label-count");
+  var tagbarEl = $("#tagbar");
+  var menuEl = $("#rowmenu");
+  var labelPopEl = $("#labelpop");
+  var toastsEl = $("#toasts");
+  var statusLeft = $("#status-left");
+  var statusRight = $("#status-right");
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function t(key, vars) {
+    var dict = TR[S.lang] || TR.zh;
+    var text = dict[key] != null ? dict[key] : (TR.zh[key] != null ? TR.zh[key] : key);
+    if (vars) {
+      Object.keys(vars).forEach(function (k) {
+        text = text.replace(new RegExp("\\{" + k + "\\}", "g"), vars[k]);
+      });
+    }
+    return text;
+  }
+
+  function icon(name) {
+    return '<svg class="ic" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
+  }
+
+  function isActive(state) {
+    return state === "Connected" || state === "Connecting" || state === "Reconnecting" || state === "PasswordRequired";
+  }
+
+  function countsOf(items) {
+    var c = { connected: 0, connecting: 0, failed: 0, disconnected: 0 };
+    items.forEach(function (x) { c[BUCKET[x.state]] += 1; });
+    return c;
+  }
+
+  function isFiltering() {
+    return S.query.trim() !== "" || S.filter !== "all" || S.labels.length > 0;
+  }
+
+  function stateRank(state) {
+    if (state === "Failed") return 0;
+    if (state === "Connecting" || state === "Reconnecting" || state === "PasswordRequired") return 1;
+    if (state === "Connected") return 2;
+    return 3;
+  }
+
+  function find(id) {
+    for (var i = 0; i < S.tunnels.length; i++) {
+      if (S.tunnels[i].id === id) return S.tunnels[i];
+    }
+    return null;
+  }
+
+  function groupKeys() {
+    var seen = {};
+    var keys = [];
+    S.tunnels.forEach(function (x) {
+      if (!seen[x.project]) { seen[x.project] = true; keys.push(x.project); }
+    });
+    return keys;
+  }
+
+  function matches(x) {
+    if (S.filter !== "all" && BUCKET[x.state] !== S.filter) return false;
+    if (S.labels.length > 0) {
+      var hit = S.labelMatch === "all"
+        ? S.labels.every(function (l) { return x.labels.indexOf(l) !== -1; })
+        : S.labels.some(function (l) { return x.labels.indexOf(l) !== -1; });
+      if (!hit) return false;
+    }
+    var q = S.query.trim().toLowerCase();
+    if (!q) return true;
+    var hay = [x.name, x.project, x.env, x.target, x.jump, String(x.port)]
+      .concat(x.labels).join("\n").toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }
+
+  function grouped() {
+    var map = {};
+    S.tunnels.filter(matches).forEach(function (x) {
+      if (!map[x.project]) map[x.project] = [];
+      map[x.project].push(x);
+    });
+    var keys = Object.keys(map).sort(function (a, b) {
+      var ia = PROJECTS.indexOf(a);
+      var ib = PROJECTS.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+    });
+    return keys.map(function (k) {
+      var items = map[k].slice().sort(function (a, b) {
+        var ra = stateRank(a.state);
+        var rb = stateRank(b.state);
+        if (ra !== rb) return ra - rb;
+        return a.name.localeCompare(b.name, "zh");
+      });
+      return { key: k, items: items };
+    });
+  }
+
+  function projectColor(name) {
+    var i = PROJECTS.indexOf(name);
+    return "var(--chip-" + ((i < 0 ? 0 : i) % 7 + 1) + ")";
+  }
+
+  function isCollapsed(key) {
+    return !isFiltering() && !!S.collapsed[key];
+  }
+
+  /* ── Theme, language, persistence ─────────────────────────────────────────── */
+
+  function loadPrefs() {
+    try {
+      var th = localStorage.getItem("pt-theme");
+      if (th === "system" || th === "light" || th === "dark") S.theme = th;
+      var v = localStorage.getItem("pt-view");
+      if (v === "list" || v === "cards") S.view = v;
+      var l = localStorage.getItem("pt-lang");
+      if (l === "zh" || l === "en") S.lang = l;
+    } catch (e) { /* storage unavailable */ }
+  }
+
+  function persist() {
+    try {
+      localStorage.setItem("pt-theme", S.theme);
+      localStorage.setItem("pt-view", S.view);
+      localStorage.setItem("pt-lang", S.lang);
+    } catch (e) { /* storage unavailable */ }
+  }
+
+  // An explicit light/dark choice always wins. "Follow system" leaves the
+  // document attribute alone on first load (so the viewer's own theme choice
+  // still applies) and removes it only when the user picks it in the control.
+  function applyTheme(explicitSystem) {
+    if (S.theme === "light" || S.theme === "dark") {
+      document.documentElement.setAttribute("data-theme", S.theme);
+    } else if (explicitSystem) {
+      document.documentElement.removeAttribute("data-theme");
+    }
+  }
+
+  function applyLang() {
+    document.documentElement.lang = S.lang === "en" ? "en" : "zh-CN";
+    $$("[data-i18n]").forEach(function (el) { el.textContent = t(el.getAttribute("data-i18n")); });
+    $$("[data-i18n-title]").forEach(function (el) { el.title = t(el.getAttribute("data-i18n-title")); });
+    searchEl.placeholder = t("search.placeholder");
+    closeMenu();
+    closeLabelPop();
+    syncControls();
+    renderContent();
+  }
+
+  function setTheme(v) {
+    S.theme = v;
+    persist();
+    applyTheme(true);
+    syncControls();
+    if (S.settings) renderSettings();
+  }
+
+  function setView(v) {
+    S.view = v;
+    persist();
+    closeLabelPop();
+    closeMenu();
+    syncControls();
+    if (S.settings) renderSettings(); else renderContent();
+  }
+
+  /* ── Chrome ───────────────────────────────────────────────────────────────── */
+
+  function renderFilters() {
+    var c = countsOf(S.tunnels);
+    c.all = S.tunnels.length;
+    filtersEl.innerHTML = FILTERS.map(function (f) {
+      var dot = f === "all" ? "" : '<span class="st ' + f + '"></span>';
+      return '<button type="button" class="fchip" data-filter="' + f + '" aria-pressed="' + (S.filter === f) + '">' +
+        dot + "<span>" + esc(t("filter." + f)) + '</span><span class="n">' + c[f] + "</span></button>";
+    }).join("");
+  }
+
+  function shortcutHint() {
+    var mod = isMac ? "⌘" : "Ctrl+";
+    return "<kbd>" + mod + "F</kbd> " + esc(t("status.search")) +
+      ' <span style="opacity:.5">·</span> <kbd>' + mod + ",</kbd> " + esc(t("status.settings"));
+  }
+
+  function labelCounts() {
+    var map = {};
+    S.tunnels.forEach(function (x) {
+      x.labels.forEach(function (l) { map[l] = (map[l] || 0) + 1; });
+    });
+    return map;
+  }
+
+  function allLabels() {
+    var counts = labelCounts();
+    return Object.keys(counts).sort(function (a, b) {
+      var ia = LABEL_ORDER.indexOf(a);
+      var ib = LABEL_ORDER.indexOf(b);
+      if (ia < 0) ia = 99;
+      if (ib < 0) ib = 99;
+      return ia - ib || a.localeCompare(b, "zh");
+    }).map(function (name) { return { name: name, count: counts[name] }; });
+  }
+
+  function renderTagbar() {
+    if (!S.labels.length) {
+      tagbarEl.hidden = true;
+      tagbarEl.innerHTML = "";
+      return;
+    }
+    var chips = S.labels.map(function (l) {
+      return labelChipHTML(l, { removable: true, sel: true });
+    }).join("");
+    tagbarEl.innerHTML =
+      '<span class="tblabel">' + esc(t("filter.selected")) + "</span>" + chips +
+      (S.labels.length > 1
+        ? '<button type="button" class="matchbtn" data-label-match>' + esc(t(S.labelMatch === "all" ? "filter.matchAll" : "filter.matchAny")) + "</button>"
+        : "") +
+      '<button type="button" class="clear" data-label-clear>' + esc(t("filter.clear")) + "</button>";
+    tagbarEl.hidden = false;
+  }
+
+  function renderLabelPop() {
+    if (!S.labelPop) { labelPopEl.hidden = true; return; }
+    var labels = allLabels();
+    var rows = labels.length
+      ? labels.map(function (l) {
+          return '<button type="button" class="lp-row" data-label-toggle="' + esc(l.name) + '" aria-pressed="' + (S.labels.indexOf(l.name) !== -1) + '">' +
+            '<span class="lp-chk">✓</span>' +
+            '<span class="ld" style="--lc:var(--chip-' + (LABEL_HUE[l.name] || 8) + ')"></span>' +
+            '<span>' + esc(l.name) + "</span>" +
+            '<span class="lnum">' + l.count + "</span></button>";
+        }).join("")
+      : '<div class="lp-empty">' + esc(t("labelPop.empty")) + "</div>";
+    labelPopEl.innerHTML =
+      '<div class="lp-head"><span>' + esc(t("labelPop.title")) + '</span><button type="button" data-label-clear>' + esc(t("labelPop.clear")) + "</button></div>" +
+      '<div class="lp-list">' + rows + "</div>" +
+      '<div class="lp-foot"><span>' + esc(t("labelPop.foot", { n: S.labels.length })) + "</span>" +
+      (S.labels.length > 1
+        ? '<button type="button" data-label-match>' + esc(t(S.labelMatch === "all" ? "filter.matchAll" : "filter.matchAny")) + "</button>"
+        : "") +
+      "</div>";
+    labelPopEl.hidden = false;
+    positionLabelPop();
+  }
+
+  function positionLabelPop() {
+    if (!S.labelPop || !labelBtn) return;
+    var r = labelBtn.getBoundingClientRect();
+    var w = labelPopEl.offsetWidth || 252;
+    var h = labelPopEl.offsetHeight || 260;
+    var left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+    var top = r.bottom + 6;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+    labelPopEl.style.left = left + "px";
+    labelPopEl.style.top = top + "px";
+  }
+
+  function openLabelPop() {
+    closeMenu();
+    S.labelPop = true;
+    renderLabelPop();
+  }
+
+  function closeLabelPop() {
+    if (!S.labelPop) return;
+    S.labelPop = false;
+    labelPopEl.hidden = true;
+    labelPopEl.innerHTML = "";
+  }
+
+  function toggleLabel(name) {
+    var i = S.labels.indexOf(name);
+    if (i === -1) S.labels.push(name); else S.labels.splice(i, 1);
+    refresh();
+    renderLabelPop();
+  }
+
+  function clearLabels() {
+    S.labels = [];
+    refresh();
+    renderLabelPop();
+  }
+
+  function toggleLabelMatch() {
+    S.labelMatch = S.labelMatch === "all" ? "any" : "all";
+    refresh();
+    renderLabelPop();
+  }
+
+  function syncControls() {
+    $$("[data-theme-opt]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.getAttribute("data-theme-opt") === S.theme));
+    });
+    $$("[data-view-opt]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.getAttribute("data-view-opt") === S.view));
+    });
+    $$("[data-viewbtn]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.getAttribute("data-viewbtn") === S.view));
+    });
+    renderFilters();
+    labelBtn.setAttribute("aria-pressed", String(S.labels.length > 0));
+    labelCount.textContent = S.labels.length;
+    renderTagbar();
+
+    var filtering = isFiltering();
+    expandBtn.hidden = filtering;
+    if (!filtering) {
+      var anyOpen = groupKeys().some(function (k) { return !S.collapsed[k]; });
+      expandBtn.textContent = anyOpen ? t("tool.collapseAll") : t("tool.expandAll");
+    }
+    searchClear.classList.toggle("show", S.query.length > 0);
+    searchClear.setAttribute("aria-label", t("search.clear"));
+    toolbarEl.hidden = S.settings;
+    settingsBtn.setAttribute("aria-pressed", String(S.settings));
+
+    var c = countsOf(S.tunnels);
+    statusLeft.textContent = t("status.summary", {
+      groups: groupKeys().length,
+      tunnels: S.tunnels.length,
+      connected: c.connected
+    });
+    statusRight.innerHTML = shortcutHint();
+  }
+
+  /* ── List rendering ───────────────────────────────────────────────────────── */
+
+  function summaryHTML(c, total) {
+    var parts = ['<span>' + t("group.connected", { n: c.connected, total: total }) + "</span>"];
+    if (c.failed) parts.push('<span class="bad">' + esc(t("group.failed", { n: c.failed })) + "</span>");
+    if (c.connecting) parts.push('<span class="mid">' + esc(t("group.connecting", { n: c.connecting })) + "</span>");
+    return parts.join('<span style="opacity:.4">·</span>');
+  }
+
+  function healthHTML(c) {
+    var segs = [];
+    if (c.connected) segs.push('<i class="ok" style="flex:' + c.connected + '"></i>');
+    if (c.connecting) segs.push('<i class="mid" style="flex:' + c.connecting + '"></i>');
+    if (c.failed) segs.push('<i class="bad" style="flex:' + c.failed + '"></i>');
+    if (c.disconnected) segs.push('<i style="flex:' + c.disconnected + '"></i>');
+    return '<span class="health" aria-hidden="true">' + segs.join("") + "</span>";
+  }
+
+  function groupActionHTML(key, items) {
+    var active = items.some(function (x) { return isActive(x.state); });
+    return '<button type="button" class="paction" data-act="group-all" data-key="' + esc(key) + '">' +
+      icon(active ? "stop" : "play") + "<span>" + esc(t(active ? "group.allDisconnect" : "group.allConnect")) + "</span></button>";
+  }
+
+  function primaryActionHTML(x) {
+    var active = isActive(x.state);
+    return '<button type="button" class="rbtn ' + (active ? "stop" : "go") + '" data-act="' + (active ? "disconnect" : "connect") + '" data-id="' + x.id + '">' +
+      icon(active ? "stop" : "play") + "<span>" + esc(t(active ? "act.disconnect" : "act.connect")) + "</span></button>";
+  }
+
+  function moreButtonHTML(x) {
+    return '<button type="button" class="morebtn" data-menu data-id="' + x.id + '" title="' + esc(t("header.more")) + '" aria-label="' + esc(t("header.more")) + '">' +
+      icon("more") + "</button>";
+  }
+
+  function rowActionsHTML(x) {
+    return primaryActionHTML(x) + moreButtonHTML(x);
+  }
+
+  function labelListText(labels) {
+    return labels.join(S.lang === "en" ? ", " : "、");
+  }
+
+  function labelChipHTML(name, opts) {
+    var hue = LABEL_HUE[name] || 8;
+    var x = opts && opts.removable
+      ? '<button type="button" class="lx" data-label-remove="' + esc(name) + '" aria-label="' + esc(t("filter.clear")) + '">✕</button>'
+      : "";
+    return '<span class="lchip' + (opts && opts.sel ? " sel" : "") + '" style="--lc:var(--chip-' + hue + ')" title="' + esc(name) + '">' +
+      '<span class="ld"></span><span>' + esc(name) + "</span>" + x + "</span>";
+  }
+
+  function labelChipsHTML(labels, max) {
+    if (!labels || !labels.length) return "";
+    var shown = labels.slice(0, max);
+    var rest = labels.length - shown.length;
+    return '<span class="lchips">' + shown.map(function (l) { return labelChipHTML(l); }).join("") +
+      (rest > 0 ? '<span class="lmore" title="' + esc(labelListText(labels)) + '">' + esc(t("label.more", { n: rest })) + "</span>" : "") +
+      "</span>";
+  }
+
+  function groupHeadInner(g) {
+    var c = countsOf(g.items);
+    var collapsed = isCollapsed(g.key);
+    return '<span class="caret">' + icon("chevron") + "</span>" +
+      '<span class="proj"><span class="pdot" style="--c:' + projectColor(g.key) + '"></span>' + esc(g.key) + "</span>" +
+      '<span class="pcount">' + summaryHTML(c, g.items.length) + "</span>" +
+      healthHTML(c) +
+      '<span class="spacer"></span>' +
+      groupActionHTML(g.key, g.items);
+  }
+
+  function cardHTML(x) {
+    var b = BUCKET[x.state];
+    var status = x.state === "Failed" && x.reason
+      ? '<span class="card-status bad">' + icon("alert") + '<span class="why" title="' + esc(x.reason) + '">' + esc(x.reason) + "</span></span>"
+      : '<span class="card-status' + (b === "connecting" ? " mid" : "") + '">' + esc(t("state." + STATE_KEY[x.state])) + "</span>";
+    var labels = x.labels && x.labels.length
+      ? '<div class="card-labels">' + labelChipsHTML(x.labels, 3) + "</div>"
+      : "";
+    return '<article class="card' + (x.state === "Failed" ? " failed" : "") + '">' +
+      '<div class="card-top">' +
+        '<span class="dot ' + b + '" title="' + esc(t("state." + STATE_KEY[x.state])) + '"></span>' +
+        '<div class="card-title"><span class="nm" title="' + esc(x.name) + '">' + esc(x.name) + '</span><span class="env ' + x.env.toLowerCase() + '">' + x.env + "</span></div>" +
+        moreButtonHTML(x) +
+      "</div>" +
+      '<div class="card-fwd"><span class="port">:' + x.port + '</span><span class="arrow">→</span><span class="target" title="' + esc(x.target) + '">' + esc(x.target) + "</span></div>" +
+      '<div class="card-jump" title="' + esc(x.jump) + '">' + esc(x.jump) + "</div>" +
+      labels +
+      '<div class="card-foot">' + status + primaryActionHTML(x) + "</div>" +
+      "</article>";
+  }
+
+  function cardsHTML() {
+    var groups = grouped();
+    if (!groups.length) return emptyHTML();
+    return '<div class="sections">' + groups.map(function (g) {
+      var collapsed = isCollapsed(g.key);
+      return '<section class="cgroup' + (collapsed ? " collapsed" : "") + '">' +
+        '<div class="section-head" data-act="toggle-group" data-key="' + esc(g.key) + '" title="' + esc(t(collapsed ? "group.expand" : "group.collapse")) + '">' +
+          groupHeadInner(g) +
+        "</div>" +
+        (collapsed ? "" : '<div class="cardgrid">' + g.items.map(cardHTML).join("") + "</div>") +
+        "</section>";
+    }).join("") + "</div>";
+  }
+
+  function listCols() {
+    if (window.matchMedia("(max-width: 640px)").matches) return { labels: false, target: false, jump: false };
+    if (window.matchMedia("(max-width: 760px)").matches) return { labels: true, target: false, jump: false };
+    if (window.matchMedia("(max-width: 980px)").matches) return { labels: true, target: true, jump: false };
+    return { labels: true, target: true, jump: true };
+  }
+
+  function listColCount(c) {
+    return 4 + (c.labels ? 1 : 0) + (c.target ? 1 : 0) + (c.jump ? 1 : 0);
+  }
+
+  function listColKey() {
+    var c = listCols();
+    return (c.labels ? "l" : "") + (c.target ? "t" : "") + (c.jump ? "j" : "");
+  }
+
+  function listRow(x, cols) {
+    var b = BUCKET[x.state];
+    var reason = x.state === "Failed" && x.reason
+      ? '<span class="reasonline" title="' + esc(x.reason) + '">' + esc(x.reason) + "</span>"
+      : "";
+    var labels = cols.labels
+      ? '<td class="c-labels">' + (x.labels && x.labels.length ? labelChipsHTML(x.labels, 2) : '<span style="color:var(--faint)">—</span>') + "</td>"
+      : "";
+    return '<tr class="trowtable' + (x.state === "Failed" ? " failed" : "") + '">' +
+      '<td class="c-state"><span class="dot ' + b + '" title="' + esc(t("state." + STATE_KEY[x.state])) + '" style="display:inline-block"></span></td>' +
+      '<td><div class="namecell"><span class="nm" title="' + esc(x.name) + '">' + esc(x.name) + '</span><span class="env ' + x.env.toLowerCase() + '">' + x.env + "</span>" + reason + "</div></td>" +
+      labels +
+      '<td class="c-port"><span class="port">:' + x.port + "</span></td>" +
+      (cols.target ? '<td class="c-target"><span class="target" title="' + esc(x.target) + '">' + esc(x.target) + "</span></td>" : "") +
+      (cols.jump ? '<td class="c-jump"><span class="jump" title="' + esc(x.jump) + '">' + esc(x.jump) + "</span></td>" : "") +
+      '<td class="c-actions"><div class="td-actions">' + rowActionsHTML(x) + "</div></td>" +
+      "</tr>";
+  }
+
+  function listGroupRow(g, cols) {
+    var collapsed = isCollapsed(g.key);
+    return '<tr class="grow"><td colspan="' + listColCount(cols) + '"><div class="grow-inner" data-act="toggle-group" data-key="' + esc(g.key) + '">' +
+      groupHeadInner(g) +
+      "</div></td></tr>" +
+      (collapsed ? "" : g.items.map(function (x) { return listRow(x, cols); }).join(""));
+  }
+
+  function listHTML() {
+    var cols = listCols();
+    var groups = grouped();
+    if (!groups.length) return emptyHTML();
+    var head = "<thead><tr>" +
+      '<th class="c-state"></th>' +
+      "<th>" + esc(t("table.name")) + "</th>" +
+      (cols.labels ? '<th class="c-labels">' + esc(t("table.labels")) + "</th>" : "") +
+      '<th class="c-port">' + esc(t("table.port")) + "</th>" +
+      (cols.target ? '<th class="c-target">' + esc(t("table.target")) + "</th>" : "") +
+      (cols.jump ? '<th class="c-jump">' + esc(t("table.jump")) + "</th>" : "") +
+      '<th class="c-actions" style="text-align:right">' + esc(t("table.actions")) + "</th>" +
+      "</tr></thead>";
+    return '<div class="tablewrap"><table>' + head + "<tbody>" +
+      groups.map(function (g) { return listGroupRow(g, cols); }).join("") + "</tbody></table></div>";
+  }
+
+  function emptyHTML() {
+    return '<div class="empty"><div class="eic">' + icon("search") + "</div>" +
+      "<h3>" + esc(t("empty.noMatch")) + "</h3>" +
+      "<p>" + esc(t("empty.noMatchSub")) + "</p>" +
+      '<button type="button" class="btn secondary" data-act="clear-filters">' + esc(t("empty.clear")) + "</button></div>";
+  }
+
+  /* ── Settings rendering ───────────────────────────────────────────────────── */
+
+  function settingsHTML() {
+    return '<div class="settings">' +
+      '<div class="set-head">' +
+        '<button type="button" class="iconbtn" data-act="back" title="' + esc(t("settings.back")) + '" aria-label="' + esc(t("settings.back")) + '">' + icon("back") + "</button>" +
+        "<h2>" + esc(t("settings.title")) + "</h2>" +
+      "</div>" +
+      '<div class="set-body">' +
+        '<nav class="set-nav">' +
+          navItem("appearance", "sun", "nav.appearance") +
+          navItem("list", "list", "nav.list") +
+          navItem("language", "globe", "nav.language") +
+          navItem("update", "refresh", "nav.update") +
+          navItem("advanced", "sliders", "nav.advanced") +
+        "</nav>" +
+        '<div class="set-panel">' + sectionHTML(S.section) + "</div>" +
+      "</div></div>";
+  }
+
+  function navItem(key, iconName, labelKey) {
+    return '<button type="button" class="navitem" data-nav="' + key + '" aria-current="' + (S.section === key ? "page" : "false") + '">' +
+      icon(iconName) + "<span>" + esc(t(labelKey)) + "</span></button>";
+  }
+
+  function sectionHTML(key) {
+    if (key === "list") return sectionList();
+    if (key === "language") return sectionLanguage();
+    if (key === "update") return sectionUpdate();
+    if (key === "advanced") return sectionAdvanced();
+    return sectionAppearance();
+  }
+
+  function miniWindow(mode) {
+    return '<div class="tc-preview ' + mode + '"><div class="p-head"></div><div class="p-body">' +
+      '<span class="p-line"></span><span class="p-line short"></span></div></div>';
+  }
+
+  function systemPreview() {
+    return '<div class="tc-preview split">' +
+      '<div class="p-half light"><span class="p-line"></span><span class="p-line short"></span></div>' +
+      '<div class="p-half dark"><span class="p-line"></span><span class="p-line short"></span></div>' +
+      "</div>";
+  }
+
+  function themeCard(value, label, preview) {
+    return '<button type="button" class="themecard" data-act="set-theme" data-value="' + value + '" aria-pressed="' + (S.theme === value) + '">' +
+      preview + '<span class="tc-label"><span>' + esc(label) + "</span>" + icon("check") + "</span></button>";
+  }
+
+  function sectionAppearance() {
+    return '<section class="set-section">' +
+      "<h3>" + esc(t("set.theme.title")) + "</h3>" +
+      '<p class="set-desc">' + esc(t("set.theme.desc")) + "</p>" +
+      '<div class="themecards">' +
+        themeCard("system", t("set.theme.system"), systemPreview()) +
+        themeCard("light", t("set.theme.light"), miniWindow("light")) +
+        themeCard("dark", t("set.theme.dark"), miniWindow("dark")) +
+      "</div>" +
+      '<p class="hint">' + esc(t("set.theme.note")) + "</p></section>";
+  }
+
+  function thumbLine(width) {
+    return '<span class="thumb-line" style="width:' + width + '"></span>';
+  }
+
+  function cardsThumb() {
+    function mini(dot) {
+      return '<div class="thumb-card">' +
+        '<div class="thumb-card-top"><span class="thumb-dot" style="background:' + dot + '"></span>' + thumbLine("46%") + "</div>" +
+        '<div class="thumb-card-lines">' + thumbLine("82%") + thumbLine("58%") + "</div>" +
+        '<div class="thumb-labels"><span class="thumb-lbl" style="background:var(--chip-2)"></span><span class="thumb-lbl" style="background:var(--chip-7)"></span></div>' +
+        "</div>";
+    }
+    return '<div class="thumb-cards">' + mini("var(--ok)") + mini("var(--danger)") + mini("var(--ok)") + mini("var(--faint)") + "</div>";
+  }
+
+  function tableThumb() {
+    var row = '<div class="thumb-trow"><span class="thumb-dot" style="background:var(--ok)"></span>' +
+      thumbLine("28%") + thumbLine("14%") + thumbLine("20%") + "</div>";
+    return '<div class="thumb-thead">' + thumbLine("10px") + thumbLine("26%") + thumbLine("16%") + thumbLine("24%") + "</div>" +
+      row + row + row;
+  }
+
+  function listCard(value, label, desc, thumb) {
+    return '<button type="button" class="listcard" data-act="set-view" data-value="' + value + '" aria-pressed="' + (S.view === value) + '">' +
+      '<div class="lc-thumb">' + thumb + "</div>" +
+      '<span class="tc-label"><span>' + esc(label) + "</span>" + icon("check") + "</span>" +
+      '<span class="lc-desc">' + esc(desc) + "</span></button>";
+  }
+
+  function sectionList() {
+    return '<section class="set-section">' +
+      "<h3>" + esc(t("set.list.title")) + "</h3>" +
+      '<p class="set-desc">' + esc(t("set.list.desc")) + "</p>" +
+      '<div class="listcards">' +
+        listCard("cards", t("set.list.cards"), t("set.list.cardsDesc"), cardsThumb()) +
+        listCard("list", t("set.list.list"), t("set.list.listDesc"), tableThumb()) +
+      "</div>" +
+      '<p class="hint">' + esc(t("set.list.note")) + "</p></section>";
+  }
+
+  function sectionLanguage() {
+    return '<section class="set-section">' +
+      "<h3>" + esc(t("set.lang.title")) + "</h3>" +
+      '<p class="set-desc">' + esc(t("set.lang.desc")) + "</p>" +
+      '<select class="select" id="lang-select">' +
+        '<option value="zh"' + (S.lang === "zh" ? " selected" : "") + ">中文（简体）</option>" +
+        '<option value="en"' + (S.lang === "en" ? " selected" : "") + ">English</option>" +
+      "</select>" +
+      '<p class="hint">' + esc(t("set.lang.note")) + "</p></section>";
+  }
+
+  function sectionUpdate() {
+    return '<section class="set-section">' +
+      "<h3>" + esc(t("set.update.title")) + "</h3>" +
+      '<div class="rowcard">' +
+        '<div class="version"><span>' + esc(t("set.update.version")) + '</span><b>2.2.0</b><span class="tag">' + esc(t("set.update.tag")) + '</span></div>' +
+        '<div class="row-actions"><span class="updated" id="upd-status"></span>' +
+        '<button type="button" class="btn secondary" data-act="check-update">' + icon("refresh") +
+        "<span>" + esc(t("set.update.check")) + "</span></button></div>" +
+      "</div>" +
+      '<details class="guide"><summary><span class="caret">' + icon("chevron") + "</span><span>" + esc(t("set.update.guide")) + "</span></summary>" +
+        '<div class="guide-body">' +
+          "<p>" + esc(t("set.update.mac1")) + "</p>" +
+          "<p>" + esc(t("set.update.mac2")) + "</p>" +
+          '<div class="codebox"><code>xattr -dr com.apple.quarantine /Applications/portunnel.app</code>' +
+          '<button type="button" class="iconbtn" data-copy="xattr -dr com.apple.quarantine /Applications/portunnel.app" title="' + esc(t("set.adv.copy")) + '" aria-label="' + esc(t("set.adv.copy")) + '">' + icon("copy") + "</button></div>" +
+          "<p>" + esc(t("set.update.win1")) + "</p>" +
+        "</div></details></section>";
+  }
+
+  function sectionAdvanced() {
+    var path = "~/Library/Application Support/portunnel";
+    return '<section class="set-section">' +
+      "<h3>" + esc(t("set.adv.title")) + "</h3>" +
+      '<div class="rowcard">' +
+        "<div><div class=\"rowlabel\">" + esc(t("set.adv.dataDir")) + '</div><div class="path">' + esc(path) + "</div></div>" +
+        '<button type="button" class="btn secondary" data-copy="' + esc(path) + '">' + icon("copy") +
+        "<span>" + esc(t("set.adv.copy")) + "</span></button>" +
+      "</div>" +
+      '<div class="rowcard">' +
+        '<div><div class="rowlabel">' + esc(t("set.adv.prefs")) + '</div><div class="rowdesc">' + esc(t("set.adv.note")) + "</div></div>" +
+        '<button type="button" class="btn danger-ghost' + (S.resetArmed ? " armed" : "") + '" data-act="reset-settings">' +
+        esc(S.resetArmed ? t("set.adv.confirm") : t("set.adv.reset")) + "</button>" +
+      "</div></section>";
+  }
+
+  function renderSettings() {
+    contentEl.classList.add("settings-content");
+    contentEl.innerHTML = settingsHTML();
+  }
+
+  function renderContent(preserveScroll) {
+    var top = preserveScroll === false ? 0 : contentEl.scrollTop;
+    if (S.settings) {
+      renderSettings();
+      contentEl.scrollTop = 0;
+    } else {
+      contentEl.classList.remove("settings-content");
+      var body = S.view === "cards" ? cardsHTML() : listHTML();
+      if (isFiltering()) {
+        var hits = S.tunnels.filter(matches);
+        if (hits.length) body = resultBarHTML(hits) + body;
+      }
+      contentEl.innerHTML = body;
+      contentEl.scrollTop = top;
+    }
+    lastListCols = listColKey();
+  }
+
+  function resultBarHTML(items) {
+    var active = items.some(function (x) { return isActive(x.state); });
+    return '<div class="resultbar"><span>' + esc(t("result.count", { n: items.length })) + "</span>" +
+      '<button type="button" class="btn secondary" data-act="filtered-all">' +
+      esc(t(active ? "result.allDisconnect" : "result.allConnect")) + "</button></div>";
+  }
+
+  function refresh() {
+    syncControls();
+    if (!S.settings) renderContent();
+  }
+
+  /* ── Actions ──────────────────────────────────────────────────────────────── */
+
+  function connectTunnel(id) {
+    var x = find(id);
+    if (!x) return;
+    clearTimeout(timers[id]);
+    x.state = "Connecting";
+    x.reason = null;
+    refresh();
+    timers[id] = setTimeout(function () {
+      var y = find(id);
+      if (!y) return;
+      y.state = "Connected";
+      refresh();
+    }, 750);
+  }
+
+  function disconnectTunnel(id) {
+    var x = find(id);
+    if (!x) return;
+    clearTimeout(timers[id]);
+    x.state = "Disconnected";
+    x.reason = null;
+    refresh();
+  }
+
+  function reconnectTunnel(id) {
+    var x = find(id);
+    if (!x) return;
+    clearTimeout(timers[id]);
+    x.state = "Reconnecting";
+    x.reason = null;
+    refresh();
+    timers[id] = setTimeout(function () {
+      var y = find(id);
+      if (!y) return;
+      y.state = "Connected";
+      refresh();
+    }, 850);
+  }
+
+  function groupAll(key) {
+    // Act on the group's currently visible tunnels only, so the action label
+    // ("全部断开") still means what the filtered section shows.
+    var items = S.tunnels.filter(function (x) { return x.project === key && matches(x); });
+    var active = items.some(function (x) { return isActive(x.state); });
+    if (active) {
+      items.forEach(function (x) { disconnectTunnel(x.id); });
+    } else {
+      items.forEach(function (x, i) {
+        setTimeout(function () { connectTunnel(x.id); }, i * 70);
+      });
+    }
+  }
+
+  function reconnectAll() {
+    S.tunnels.forEach(function (x, i) {
+      setTimeout(function () { reconnectTunnel(x.id); }, i * 45);
+    });
+  }
+
+  function filteredAll() {
+    var items = S.tunnels.filter(matches);
+    var active = items.some(function (x) { return isActive(x.state); });
+    if (active) {
+      items.forEach(function (x) { disconnectTunnel(x.id); });
+    } else {
+      items.forEach(function (x, i) {
+        setTimeout(function () { connectTunnel(x.id); }, i * 70);
+      });
+    }
+  }
+
+  function deleteTunnel(id) {
+    clearTimeout(timers[id]);
+    S.tunnels = S.tunnels.filter(function (x) { return x.id !== id; });
+    closeMenu();
+    refresh();
+  }
+
+  function toggleGroup(key) {
+    if (isFiltering()) return;
+    if (S.collapsed[key]) delete S.collapsed[key];
+    else S.collapsed[key] = true;
+    refresh();
+  }
+
+  function expandAll(collapse) {
+    S.collapsed = {};
+    if (collapse) groupKeys().forEach(function (k) { S.collapsed[k] = true; });
+    refresh();
+  }
+
+  function clearFilters() {
+    S.query = "";
+    S.filter = "all";
+    S.labels = [];
+    searchEl.value = "";
+    closeLabelPop();
+    refresh();
+  }
+
+  function openSettings() {
+    closeLabelPop();
+    closeMenu();
+    S.settings = true;
+    contentEl.scrollTop = 0;
+    syncControls();
+    renderContent(false);
+  }
+
+  function closeSettings() {
+    S.settings = false;
+    contentEl.scrollTop = 0;
+    syncControls();
+    renderContent(false);
+  }
+
+  function resetSettings() {
+    if (!S.resetArmed) {
+      S.resetArmed = true;
+      renderSettings();
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(function () {
+        S.resetArmed = false;
+        if (S.settings) renderSettings();
+      }, 3000);
+      return;
+    }
+    S.resetArmed = false;
+    clearTimeout(resetTimer);
+    S.theme = "system";
+    S.view = "cards";
+    S.lang = "zh";
+    S.labels = [];
+    S.labelMatch = "all";
+    S.collapsed = {};
+    closeLabelPop();
+    persist();
+    applyTheme(true);
+    applyLang();
+    toast(t("toast.reset"));
+  }
+
+  function resetAll() {
+    Object.keys(timers).forEach(function (k) { clearTimeout(timers[k]); });
+    timers = {};
+    S.tunnels = seedTunnels();
+    S.theme = "system";
+    S.view = "cards";
+    S.lang = "zh";
+    S.query = "";
+    S.filter = "all";
+    S.labels = [];
+    S.labelMatch = "all";
+    S.collapsed = {};
+    S.settings = false;
+    S.section = "appearance";
+    S.resetArmed = false;
+    searchEl.value = "";
+    closeMenu();
+    closeLabelPop();
+    persist();
+    applyTheme(true);
+    applyLang();
+    contentEl.scrollTop = 0;
+  }
+
+  function checkUpdate(btn) {
+    if (S.updateBusy) return;
+    S.updateBusy = true;
+    btn.disabled = true;
+    btn.innerHTML = icon("refresh") + "<span>" + esc(t("set.update.checking")) + "</span>";
+    setTimeout(function () {
+      S.updateBusy = false;
+      if (!S.settings || S.section !== "update") return;
+      var st = document.getElementById("upd-status");
+      if (st) st.innerHTML = icon("check") + "<span>" + esc(t("set.update.latest")) + "</span>";
+      btn.disabled = false;
+      btn.innerHTML = icon("refresh") + "<span>" + esc(t("set.update.check")) + "</span>";
+    }, 900);
+  }
+
+  function copyText(text) {
+    function fallback() {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+      ta.remove();
+      toast(t("toast.copied"));
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast(t("toast.copied")); }, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function toast(message) {
+    var el = document.createElement("div");
+    el.className = "toast";
+    el.innerHTML = icon("check") + "<span></span>";
+    el.querySelector("span").textContent = message;
+    toastsEl.appendChild(el);
+    setTimeout(function () {
+      el.style.opacity = "0";
+      el.style.transform = "translateY(4px)";
+      setTimeout(function () { el.remove(); }, 220);
+    }, 2300);
+  }
+
+  /* ── Menu ─────────────────────────────────────────────────────────────────── */
+
+  function openHeaderMenu(anchor) {
+    menuOpen = { kind: "header", anchor: anchor };
+    renderMenu();
+  }
+
+  function openRowMenu(id, anchor) {
+    menuOpen = { kind: "row", id: id, anchor: anchor };
+    renderMenu();
+  }
+
+  function closeMenu() {
+    menuOpen = null;
+    menuEl.hidden = true;
+    menuEl.innerHTML = "";
+  }
+
+  function menuItemsHTML(items) {
+    return items.map(function (it) {
+      if (it.sep) return '<div class="msep"></div>';
+      return '<button type="button" data-mi="' + it.key + '"' + (it.danger ? ' class="danger"' : "") + ">" +
+        icon(it.icon) + "<span>" + esc(it.label) + "</span></button>";
+    }).join("");
+  }
+
+  function renderMenu() {
+    if (!menuOpen) { menuEl.hidden = true; return; }
+    if (menuOpen.kind === "confirm") {
+      var x = find(menuOpen.id);
+      if (!x) { closeMenu(); return; }
+      menuEl.innerHTML = '<div class="mconfirm">' + esc(t("act.delete")) + " “" + esc(x.name) + "”？" +
+        '<div class="macts"><button type="button" class="danger" data-confirm-del>' + esc(t("act.confirmDelete")) + "</button>" +
+        "<button type=\"button\" data-cancel-del>" + esc(t("act.cancel")) + "</button></div></div>";
+    } else if (menuOpen.kind === "header") {
+      menuEl.innerHTML = menuItemsHTML([
+        { key: "export", icon: "download", label: t("header.export") },
+        { key: "import", icon: "upload", label: t("header.import") },
+        { sep: true },
+        { key: "reconnect", icon: "refresh", label: t("header.reconnectAll") }
+      ]);
+    } else {
+      menuEl.innerHTML = menuItemsHTML([
+        { key: "reconnect", icon: "refresh", label: t("act.reconnect") },
+        { key: "edit", icon: "edit", label: t("act.edit") },
+        { sep: true },
+        { key: "delete", icon: "trash", label: t("act.delete"), danger: true }
+      ]);
+    }
+    menuEl.hidden = false;
+    positionMenu();
+  }
+
+  function positionMenu() {
+    if (!menuOpen || !menuOpen.anchor) return;
+    var r = menuOpen.anchor.getBoundingClientRect();
+    var mw = menuEl.offsetWidth || 172;
+    var mh = menuEl.offsetHeight || 120;
+    var left = r.right - mw;
+    left = Math.max(8, Math.min(left, window.innerWidth - mw - 8));
+    var top = r.bottom + 6;
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 6);
+    menuEl.style.left = left + "px";
+    menuEl.style.top = top + "px";
+  }
+
+  function handleMenu(key) {
+    var kind = menuOpen ? menuOpen.kind : null;
+    var id = menuOpen ? menuOpen.id : null;
+    if (kind === "header") {
+      closeMenu();
+      if (key === "reconnect") reconnectAll();
+      else toast(t("toast.transfer"));
+      return;
+    }
+    if (kind === "row") {
+      if (key === "reconnect") { closeMenu(); reconnectTunnel(id); }
+      else if (key === "edit") { closeMenu(); toast(t("toast.editor")); }
+      else if (key === "delete") {
+        menuOpen = { kind: "confirm", id: id, anchor: menuOpen.anchor };
+        renderMenu();
+      }
+    }
+  }
+
+  /* ── Events ───────────────────────────────────────────────────────────────── */
+
+  document.addEventListener("click", function (e) {
+    // Menu internals first.
+    var mi = e.target.closest("[data-mi]");
+    if (mi) { handleMenu(mi.getAttribute("data-mi")); return; }
+    if (e.target.closest("[data-confirm-del]")) {
+      var id = menuOpen ? menuOpen.id : null;
+      if (id) deleteTunnel(id);
+      return;
+    }
+    if (e.target.closest("[data-cancel-del]")) { closeMenu(); return; }
+
+    // Close popovers when the click lands elsewhere.
+    var inMenu = e.target.closest("#rowmenu");
+    var inLabelPop = e.target.closest("#labelpop");
+    var labelTrigger = e.target.closest("#btn-labels");
+    var rowTrigger = e.target.closest("[data-menu]");
+    var moreTrigger = e.target.closest("#btn-more");
+    if (menuOpen && !inMenu && !rowTrigger && !moreTrigger) closeMenu();
+    if (S.labelPop && !inLabelPop && !labelTrigger) closeLabelPop();
+
+    if (labelTrigger) {
+      if (S.labelPop) closeLabelPop(); else openLabelPop();
+      return;
+    }
+    var labelToggle = e.target.closest("[data-label-toggle]");
+    if (labelToggle) { toggleLabel(labelToggle.getAttribute("data-label-toggle")); return; }
+    var labelRemove = e.target.closest("[data-label-remove]");
+    if (labelRemove) { toggleLabel(labelRemove.getAttribute("data-label-remove")); return; }
+    if (e.target.closest("[data-label-match]")) { toggleLabelMatch(); return; }
+    if (e.target.closest("[data-label-clear]")) { clearLabels(); return; }
+
+    if (rowTrigger) { closeLabelPop(); openRowMenu(rowTrigger.getAttribute("data-id"), rowTrigger); return; }
+    if (moreTrigger) { closeLabelPop(); openHeaderMenu(moreTrigger); return; }
+    if (e.target.closest("#btn-settings")) { openSettings(); return; }
+    if (e.target.closest("#btn-add")) { toast(t("toast.editor")); return; }
+    if (e.target.closest("#btn-reconnect-all")) { reconnectAll(); return; }
+    if (e.target.closest("#proto-reset")) { resetAll(); return; }
+    if (e.target.closest("#btn-expand")) {
+      var anyOpen = groupKeys().some(function (k) { return !S.collapsed[k]; });
+      expandAll(anyOpen);
+      return;
+    }
+    if (e.target.closest("#search-clear")) { clearFilters(); return; }
+
+    var themeOpt = e.target.closest("[data-theme-opt]");
+    if (themeOpt) { setTheme(themeOpt.getAttribute("data-theme-opt")); return; }
+    var viewOpt = e.target.closest("[data-view-opt]");
+    if (viewOpt) { setView(viewOpt.getAttribute("data-view-opt")); return; }
+    var viewBtn = e.target.closest("[data-viewbtn]");
+    if (viewBtn) { setView(viewBtn.getAttribute("data-viewbtn")); return; }
+
+    var filterBtn = e.target.closest("[data-filter]");
+    if (filterBtn) {
+      S.filter = filterBtn.getAttribute("data-filter");
+      refresh();
+      return;
+    }
+
+    var copyEl = e.target.closest("[data-copy]");
+    if (copyEl) { copyText(copyEl.getAttribute("data-copy")); return; }
+
+    var nav = e.target.closest("[data-nav]");
+    if (nav) {
+      S.section = nav.getAttribute("data-nav");
+      S.resetArmed = false;
+      renderSettings();
+      return;
+    }
+
+    var actEl = e.target.closest("[data-act]");
+    if (!actEl) return;
+    var act = actEl.getAttribute("data-act");
+    if (act === "connect") { connectTunnel(actEl.getAttribute("data-id")); }
+    else if (act === "disconnect") { disconnectTunnel(actEl.getAttribute("data-id")); }
+    else if (act === "toggle-group") { toggleGroup(actEl.getAttribute("data-key")); }
+    else if (act === "group-all") { groupAll(actEl.getAttribute("data-key")); }
+    else if (act === "set-theme") { setTheme(actEl.getAttribute("data-value")); }
+    else if (act === "set-view") { setView(actEl.getAttribute("data-value")); }
+    else if (act === "back") { closeSettings(); }
+    else if (act === "check-update") { checkUpdate(actEl); }
+    else if (act === "reset-settings") { resetSettings(); }
+    else if (act === "clear-filters") { clearFilters(); }
+    else if (act === "filtered-all") { filteredAll(); }
+  });
+
+  document.addEventListener("change", function (e) {
+    if (e.target && e.target.id === "lang-select") {
+      S.lang = e.target.value === "en" ? "en" : "zh";
+      persist();
+      applyLang();
+    }
+  });
+
+  searchEl.addEventListener("input", function () {
+    S.query = searchEl.value;
+    syncControls();
+    renderContent(false);
+  });
+
+  document.addEventListener("keydown", function (e) {
+    var mod = e.metaKey || e.ctrlKey;
+    if (e.key === "Escape") {
+      if (S.labelPop) { closeLabelPop(); return; }
+      if (menuOpen) { closeMenu(); return; }
+      if (S.settings) { closeSettings(); return; }
+      if (S.query || S.filter !== "all" || S.labels.length) { clearFilters(); }
+      return;
+    }
+    if (mod && (e.key === "f" || e.key === "F")) {
+      if (S.settings) return;
+      e.preventDefault();
+      searchEl.focus();
+      searchEl.select();
+      return;
+    }
+    if (mod && e.key === ",") {
+      e.preventDefault();
+      if (S.settings) closeSettings(); else openSettings();
+    }
+  });
+
+  window.addEventListener("scroll", function () {
+    if (menuOpen) positionMenu();
+    if (S.labelPop) positionLabelPop();
+  }, true);
+  window.addEventListener("resize", function () {
+    if (menuOpen) positionMenu();
+    if (S.labelPop) positionLabelPop();
+    if (!S.settings && S.view === "list" && listColKey() !== lastListCols) renderContent(true);
+  });
+
+  /* ── Init ─────────────────────────────────────────────────────────────────── */
+
+  loadPrefs();
+  applyTheme(false);
+  applyLang();
+})();
+</script>

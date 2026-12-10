@@ -1,6 +1,6 @@
 [package]
 name = "portunnel"
-version = "2.1.0"
+version = "2.1.1"
 description = "SSH Tunnel Manager"
 authors = ["you"]
 edition = "2021"
@@ -39,4 +39,5 @@ shell-words = "1"
 dirs = "5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
 

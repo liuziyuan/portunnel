@@ -14,9 +14,9 @@ interface Props {
 // Blue — an available update is an offer, not a failure; deliberately outside
 // the banner system's error/warn/success color semantics. Visual family with
 // the feedback banners: same paddings, full-width pinned row.
-const BLUE_BG = "#1e3a8a";
-const BLUE_BORDER = "#3b82f6";
-const BLUE_FG = "#bfdbfe";
+const BLUE_BG = "var(--accent-soft)";
+const BLUE_BORDER = "var(--accent)";
+const BLUE_FG = "var(--accent)";
 
 const linkBtn: React.CSSProperties = {
   background: "none",
@@ -40,8 +40,8 @@ const ghostBtn: React.CSSProperties = {
 
 const primaryBtn: React.CSSProperties = {
   padding: "5px 14px",
-  backgroundColor: "#3b82f6",
-  color: "#ffffff",
+  backgroundColor: "var(--accent)",
+  color: "var(--on-accent)",
   border: "none",
   borderRadius: 6,
   cursor: "pointer",
@@ -108,7 +108,7 @@ export default function UpdateBar({
               style={{
                 marginTop: 6,
                 height: 2,
-                backgroundColor: "rgba(255,255,255,0.2)",
+                backgroundColor: "var(--progress-track)",
                 borderRadius: 1,
               }}
             >

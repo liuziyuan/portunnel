@@ -171,6 +171,10 @@ pub fn parse_ssh_command(raw: &str, name: Option<String>) -> Result<TunnelConfig
         auto_reconnect: true,
         group: None,
         environment: None,
+        labels: Vec::new(),
+        jump_host_id: None,
+        jump_host_manual: false,
+        identity_override: false,
     })
 }
 

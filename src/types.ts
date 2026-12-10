@@ -36,8 +36,50 @@ export interface TunnelConfig {
   auto_reconnect: boolean;
   group?: string | null;
   environment?: string | null;
+  /** User-defined labels; absent on configs written by older versions. */
+  labels?: string[];
+  /** Link to a jump host in the library; absent = no link. */
+  jump_host_id?: string | null;
+  /** Explicit manual entry — never adopted by the automatic migration. */
+  jump_host_manual?: boolean;
+  /** True when identity_file is a per-tunnel override. */
+  identity_override?: boolean;
 }
 
+/** Reusable jump host library entry. */
+export interface JumpHost {
+  id: string;
+  alias: string;
+  user: string;
+  host: string;
+  /** Bare address; IPv6 without brackets. */
+  port: number;
+  identity_file?: string | null;
+  note?: string | null;
+}
+
+/** User-supplied jump host form values; the id is server-generated. */
+export interface JumpHostInput {
+  alias: string;
+  user: string;
+  host: string;
+  port: number;
+  identity_file?: string | null;
+  note?: string | null;
+}
+
+export interface JumpHostSaveResult {
+  host: JumpHost;
+  affected_tunnels: number;
+  warnings: LocalizedMessage[];
+}
+
+/** Jump-link metadata sent when creating/updating a tunnel. */
+export interface TunnelJumpLink {
+  jump_host_id?: string | null;
+  manual: boolean;
+  identity_override: boolean;
+}
 /**
  * Jump chain for display: the authoritative `hops`, else a single hop
  * synthesized from the legacy mirror fields (v1.4 and earlier configs).
@@ -150,9 +192,29 @@ export type Msg =
     }
   | { code: "importEmptyId" }
   | { code: "importEmptyName" }
+  | { code: "jumpHostAliasRequired" }
+  | { code: "jumpHostAliasTooLong"; params: { max: number } }
+  | { code: "jumpHostAliasDuplicate"; params: { alias: string } }
+  | { code: "jumpHostUserRequired" }
+  | { code: "jumpHostUserNoSpaces" }
+  | { code: "jumpHostUserForbiddenChars" }
+  | { code: "jumpHostHostRequired" }
+  | { code: "jumpHostHostNoSpaces" }
+  | { code: "jumpHostHostNoAtSign" }
+  | { code: "jumpHostHostNoBrackets" }
+  | { code: "jumpHostHostForbiddenChars" }
+  | { code: "jumpHostPortInvalid" }
+  | { code: "jumpHostIdentityForbiddenChars" }
+  | { code: "jumpHostNoteTooLong"; params: { max: number } }
+  | { code: "jumpHostNotFound" }
+  | { code: "jumpHostInUse"; params: { count: number } }
+  | { code: "jumpHostSyncFailed"; params: { detail: string } }
+  | { code: "jumpHostMigrationFailed"; params: { detail: string } }
+  | { code: "jumpHostIdentityMissing"; params: { path: string } }
   | { code: "trayMissing" }
   | { code: "trayUpdateFailed"; params: { detail: string } }
   | { code: "mainWindowMissing" }
+  | { code: "lightweightFailed"; params: { detail: string } }
   | { code: "setTitleFailed"; params: { detail: string } };
 
 /**

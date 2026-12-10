@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- portunnel mole logo - full version (app icon / README) -->
+  <!-- v2: real mole traits - tiny eyes, no outer ears, big front teeth, digging paws -->
+  <defs>
+    <linearGradient id="mole-bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4A5C72"/>
+      <stop offset="1" stop-color="#2E3B4C"/>
+    </linearGradient>
+  </defs>
+
+  <!-- rounded-square ground, underground feel -->
+  <rect width="512" height="512" rx="116" fill="url(#mole-bg)"/>
+
+  <!-- hair tuft on the bald head -->
+  <g fill="none" stroke="#7E8B9A" stroke-width="6" stroke-linecap="round">
+    <path d="M 244 118 Q 238 100 230 96"/>
+    <path d="M 258 116 Q 258 96 252 88"/>
+    <path d="M 272 118 Q 278 102 286 98"/>
+  </g>
+
+  <!-- tunnel cross-section arcs behind the head -->
+  <path d="M -24 452 Q 256 356 536 452" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="12" stroke-linecap="round"/>
+  <path d="M -24 498 Q 256 402 536 498" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="12" stroke-linecap="round"/>
+
+  <!-- head: no outer ears, moles don't have them -->
+  <ellipse cx="256" cy="266" rx="152" ry="144" fill="#AEB9C6"/>
+
+  <!-- muzzle -->
+  <ellipse cx="256" cy="318" rx="92" ry="76" fill="#DDE4EB"/>
+
+  <!-- blush -->
+  <circle cx="146" cy="282" r="16" fill="#F08FA4" opacity="0.30"/>
+  <circle cx="366" cy="282" r="16" fill="#F08FA4" opacity="0.30"/>
+
+  <!-- tiny mole eyes -->
+  <circle cx="186" cy="216" r="9.5" fill="#2C3642"/>
+  <circle cx="326" cy="216" r="9.5" fill="#2C3642"/>
+  <circle cx="189" cy="213" r="3" fill="#FFFFFF" opacity="0.9"/>
+  <circle cx="329" cy="213" r="3" fill="#FFFFFF" opacity="0.9"/>
+
+  <!-- pink nose -->
+  <ellipse cx="256" cy="278" rx="26" ry="19" fill="#F08FA4"/>
+  <ellipse cx="247" cy="270" rx="7" ry="4" fill="#FFFFFF" opacity="0.45"/>
+
+  <!-- big front teeth: the mole signature -->
+  <rect x="239" y="296" width="17" height="34" rx="5" fill="#FFFFFF"/>
+  <rect x="256" y="296" width="17" height="34" rx="5" fill="#FFFFFF"/>
+</svg>

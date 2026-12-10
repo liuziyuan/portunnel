@@ -1,0 +1,2767 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>portunnel · 跳板机管理 UI 原型</title>
+<style>
+/* ── Design tokens copied from src/styles/tokens.css ───────────────────── */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f1f4f9;
+  --surface: #ffffff;
+  --surface-2: #f7f9fc;
+  --surface-3: #edf1f7;
+  --line: #dde3ed;
+  --line-2: #c8d1e0;
+  --fg: #18202e;
+  --fg-2: #3b4658;
+  --muted: #657185;
+  --faint: #8a95a7;
+  --accent: #2355d4;
+  --accent-hover: #1b47b5;
+  --accent-soft: #e6edfd;
+  --on-accent: #ffffff;
+  --ok: #0d7a48;
+  --ok-soft: #e3f5ea;
+  --ok-line: #b4dfc6;
+  --warn: #975a00;
+  --warn-soft: #fdf0da;
+  --warn-line: #efd2a0;
+  --danger: #bd2530;
+  --danger-soft: #fdeceb;
+  --danger-line: #f2c2c5;
+  --brand: #d35f79;
+  --hue-1: #7157e6;
+  --hue-2: #0c8f83;
+  --hue-3: #c0487a;
+  --hue-4: #3567d6;
+  --hue-5: #9a6a10;
+  --hue-6: #5f7a1e;
+  --hue-7: #b03f7f;
+  --hue-8: #0e7490;
+  --shadow: 0 1px 2px rgba(23, 32, 48, 0.05), 0 10px 30px rgba(23, 32, 48, 0.07);
+  --shadow-pop: 0 10px 30px rgba(23, 32, 48, 0.18);
+  --overlay: rgba(23, 32, 48, 0.45);
+  --progress-track: rgba(255, 255, 255, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --bg: #0c1119;
+    --surface: #131b26;
+    --surface-2: #171f2c;
+    --surface-3: #1d2735;
+    --line: #243043;
+    --line-2: #334158;
+    --fg: #eef2f8;
+    --fg-2: #c2ccda;
+    --muted: #93a0b2;
+    --faint: #6b788b;
+    --accent: #7ea3ff;
+    --accent-hover: #9cb9ff;
+    --accent-soft: #1a2740;
+    --on-accent: #0a1020;
+    --ok: #3ddc84;
+    --ok-soft: #0d2a1d;
+    --ok-line: #1e5137;
+    --warn: #f3b544;
+    --warn-soft: #2a2010;
+    --warn-line: #5a4418;
+    --danger: #ff7d7d;
+    --danger-soft: #2b1517;
+    --danger-line: #5e2529;
+    --brand: #f08fa4;
+    --hue-1: #a493ff;
+    --hue-2: #2fd3bf;
+    --hue-3: #f07ba6;
+    --hue-4: #7ea3ff;
+    --hue-5: #e2aa45;
+    --hue-6: #a8bf5a;
+    --hue-7: #f07bc4;
+    --hue-8: #4cc7dd;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 14px 36px rgba(0, 0, 0, 0.42);
+    --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.55);
+    --overlay: rgba(0, 0, 0, 0.62);
+    --progress-track: rgba(255, 255, 255, 0.18);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0c1119;
+  --surface: #131b26;
+  --surface-2: #171f2c;
+  --surface-3: #1d2735;
+  --line: #243043;
+  --line-2: #334158;
+  --fg: #eef2f8;
+  --fg-2: #c2ccda;
+  --muted: #93a0b2;
+  --faint: #6b788b;
+  --accent: #7ea3ff;
+  --accent-hover: #9cb9ff;
+  --accent-soft: #1a2740;
+  --on-accent: #0a1020;
+  --ok: #3ddc84;
+  --ok-soft: #0d2a1d;
+  --ok-line: #1e5137;
+  --warn: #f3b544;
+  --warn-soft: #2a2010;
+  --warn-line: #5a4418;
+  --danger: #ff7d7d;
+  --danger-soft: #2b1517;
+  --danger-line: #5e2529;
+  --brand: #f08fa4;
+  --hue-1: #a493ff;
+  --hue-2: #2fd3bf;
+  --hue-3: #f07ba6;
+  --hue-4: #7ea3ff;
+  --hue-5: #e2aa45;
+  --hue-6: #a8bf5a;
+  --hue-7: #f07bc4;
+  --hue-8: #4cc7dd;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.55);
+  --overlay: rgba(0, 0, 0, 0.62);
+  --progress-track: rgba(255, 255, 255, 0.18);
+}
+
+/* ── Base ─────────────────────────────────────────────────────────────── */
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, textarea { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+svg { display: block; }
+.mono { font-family: "SF Mono", "Fira Code", "Courier New", monospace; }
+[hidden] { display: none !important; }
+
+/* ── Prototype showcase shell ─────────────────────────────────────────── */
+.showcase {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.rail {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 22px 16px 24px;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+.rail__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px 18px;
+}
+.rail__brand-text { min-width: 0; }
+.rail__title { font-size: 14px; font-weight: 650; letter-spacing: 0.1px; }
+.rail__sub { margin-top: 2px; font-size: 10.5px; color: var(--faint); }
+.rail__group {
+  margin: 15px 8px 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  color: var(--faint);
+  text-transform: uppercase;
+}
+.rail__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+}
+.rail__item:hover { background: var(--surface-3); color: var(--fg); }
+.rail__item[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.rail__num {
+  min-width: 16px;
+  padding-top: 1px;
+  font-family: "SF Mono", "Fira Code", "Courier New", monospace;
+  font-size: 9.5px;
+  color: var(--faint);
+}
+.rail__item[aria-current="page"] .rail__num { color: var(--accent); }
+.rail__foot {
+  margin-top: 22px;
+  padding: 13px 10px 0;
+  border-top: 1px solid var(--line);
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.65;
+}
+
+.stage { min-width: 0; padding: 26px 36px 64px; }
+.stage-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  width: min(1080px, 100%);
+  margin: 0 auto 15px;
+}
+.stage-kicker {
+  color: var(--accent);
+  font-family: "SF Mono", "Fira Code", "Courier New", monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.stage-title {
+  margin: 5px 0 5px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.stage-desc {
+  max-width: 620px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.stage-desc strong { color: var(--fg-2); font-weight: 600; }
+.theme-switch {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.theme-switch button {
+  padding: 5px 9px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.theme-switch button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+.stage-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
+.stage-modes { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.stage-modes button {
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.stage-modes button:hover { border-color: var(--line-2); color: var(--fg-2); }
+.stage-modes button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.app-frame {
+  width: min(1080px, 100%);
+  margin: 0 auto;
+  overflow-x: auto;
+}
+.app-window {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 700px;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+.stage-foot {
+  width: min(1080px, 100%);
+  margin: 12px auto 0;
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* ── App shell ────────────────────────────────────────────────────────── */
+.app-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 54px;
+  padding: 0 14px 0 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.app-header__brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+  background: var(--brand);
+  flex-shrink: 0;
+}
+.app-header__title { font-size: 16px; font-weight: 650; letter-spacing: 0.2px; }
+.app-header__actions { display: flex; align-items: center; gap: 2px; }
+.app-header__actions .icon-btn { width: 32px; height: 32px; min-width: 32px; padding: 0; border-radius: 7px; }
+.app-header__actions .btn { margin-left: 6px; padding: 7px 12px; border-radius: 7px; font-weight: 600; }
+.window-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+.app-body { display: flex; flex: 1; min-height: 0; }
+.app-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 184px;
+  padding: 10px 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  transition: width 0.16s ease;
+}
+.app-window.is-settings .app-sidebar { display: none; }
+.app-sidebar__group {
+  margin: 7px 8px 5px;
+  color: var(--faint);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.app-sidebar__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+}
+.app-sidebar__item:hover { background: var(--surface-3); color: var(--fg); }
+.app-sidebar__item[aria-current="page"] {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
+.app-sidebar__item svg { flex-shrink: 0; }
+.app-sidebar__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.app-sidebar__soon {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--faint);
+  font-size: 9.5px;
+  font-weight: 500;
+}
+.app-sidebar__item--future { opacity: 0.55; }
+.app-window:not(.is-future) .app-sidebar__item--future { display: none; }
+.app-sidebar__spacer { flex: 1; }
+.app-sidebar__collapse {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--faint);
+  font-size: 11.5px;
+  text-align: left;
+}
+.app-sidebar__collapse:hover { background: var(--surface-3); color: var(--fg-2); }
+.app-sidebar__collapse svg { flex-shrink: 0; transition: transform 0.16s ease; }
+.app-window.is-sidebar-collapsed .app-sidebar { width: 56px; padding: 10px 7px; }
+.app-window.is-sidebar-collapsed .app-sidebar__group,
+.app-window.is-sidebar-collapsed .app-sidebar__label,
+.app-window.is-sidebar-collapsed .app-sidebar__soon,
+.app-window.is-sidebar-collapsed .app-sidebar__collapse-label { display: none; }
+.app-window.is-sidebar-collapsed .app-sidebar__item,
+.app-window.is-sidebar-collapsed .app-sidebar__collapse {
+  justify-content: center;
+  padding-right: 0;
+  padding-left: 0;
+}
+.app-window.is-sidebar-collapsed .app-sidebar__collapse svg { transform: rotate(180deg); }
+.screen { display: none; height: 100%; }
+.screen.is-active { display: block; }
+.screen--settings.is-active { overflow-y: auto; padding: 0; }
+.screen--workspace.is-active { display: flex; flex-direction: column; overflow: hidden; }
+.screen--hosts.is-active { display: block; overflow-y: auto; }
+.business-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.business-title { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+.business-sub { max-width: 620px; margin: 4px 0 0; color: var(--faint); font-size: 11.5px; line-height: 1.6; }
+.business-body { padding: 18px 24px 40px; }
+.business-body .hosts-card { max-width: 860px; }
+.hosts-view[hidden] { display: none !important; }
+.status-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 30px;
+  padding: 0 24px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--faint);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.status-bar__shortcuts { display: flex; gap: 14px; }
+
+/* ── Shared controls ──────────────────────────────────────────────────── */
+.input, .textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--fg);
+  font-size: 12.5px;
+  box-sizing: border-box;
+}
+.input::placeholder, .textarea::placeholder { color: var(--faint); }
+.input:focus, .textarea:focus { border-color: var(--accent); outline: none; }
+.input.is-error { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger-line); }
+.textarea { min-height: 64px; resize: vertical; font-family: inherit; line-height: 1.5; }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.btn--sm { padding: 4px 10px; font-size: 11.5px; border-radius: 5px; }
+.btn--primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn--primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn--ghost { border-color: var(--line); color: var(--fg-2); background: transparent; }
+.btn--ghost:hover { border-color: var(--line-2); color: var(--fg); }
+.btn--danger { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
+.btn--danger:hover { opacity: 0.9; }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.icon-btn:hover { background: var(--surface-3); color: var(--fg); }
+.icon-btn--active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.icon-btn--sm { width: 26px; height: 26px; min-width: 26px; padding: 0; }
+.btn--link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 11px;
+}
+.btn--link:hover { text-decoration: underline; }
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.link-btn:hover { text-decoration: underline; }
+.label { display: block; margin-bottom: 5px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.required { margin-left: 2px; color: var(--danger); }
+.optional { margin-left: 4px; color: var(--faint); font-size: 10.5px; font-weight: 400; }
+.field { margin-bottom: 13px; min-width: 0; }
+.field:last-child { margin-bottom: 0; }
+.field-row { display: grid; grid-template-columns: 1fr 1.35fr; gap: 12px; }
+.field-hint { margin: 5px 0 0; color: var(--faint); font-size: 10.5px; line-height: 1.55; }
+.field-error {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  color: var(--danger);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+.input-with-btn { display: flex; gap: 8px; align-items: center; }
+.input-with-btn .input { flex: 1; min-width: 0; }
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border: 1px solid;
+  border-radius: 7px;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.notice svg { flex-shrink: 0; margin-top: 1px; }
+.notice strong { font-weight: 650; }
+.notice--info { border-color: var(--line); background: var(--accent-soft); color: var(--fg-2); }
+.notice--warn { border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn); }
+.notice--danger { border-color: var(--danger-line); background: var(--danger-soft); color: var(--danger); }
+.notice__icon { color: var(--accent); }
+.notice--warn .notice__icon { color: var(--warn); }
+.notice--danger .notice__icon { color: var(--danger); }
+
+/* ── Settings page ────────────────────────────────────────────────────── */
+.settings-page { min-height: 100%; }
+.settings-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.settings-head__title { margin: 0; font-size: 17px; font-weight: 600; }
+.settings-body {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  padding: 24px 24px 40px;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 16px;
+}
+.settings-nav__item {
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: left;
+}
+.settings-nav__item:hover { background: var(--surface-3); color: var(--fg); }
+.settings-nav__item[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.settings-content { min-width: 0; max-width: 680px; }
+.settings-pane[hidden] { display: none !important; }
+.settings-note { margin-bottom: 16px; }
+.theme-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.theme-card {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--fg-2);
+  text-align: left;
+}
+.theme-card:hover { border-color: var(--line-2); }
+.theme-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.theme-card__swatch {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 56px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.theme-card__swatch i { display: block; height: 7px; border-radius: 3px; background: var(--surface-3); }
+.theme-card__swatch i.is-accent { background: var(--accent-soft); }
+.theme-card__name { display: block; margin-top: 8px; font-size: 12px; font-weight: 600; }
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  margin-bottom: 10px;
+}
+.settings-row:last-child { margin-bottom: 0; }
+.settings-row__title { color: var(--fg); font-size: 12.5px; font-weight: 600; }
+.settings-row__desc { margin-top: 3px; color: var(--faint); font-size: 10.5px; line-height: 1.55; }
+.settings-row .code { color: var(--fg-2); overflow-wrap: anywhere; }
+.section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.section-title { margin: 0 0 4px; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.section-sub { max-width: 480px; margin: 0; color: var(--faint); font-size: 11.5px; line-height: 1.6; }
+.hosts-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.hosts-header, .host-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1.25fr) 78px 74px;
+  gap: 12px;
+  align-items: center;
+}
+.hosts-header {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--faint);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.host-row { padding: 12px 14px; border-bottom: 1px solid var(--surface-3); }
+.host-row:last-child { border-bottom: none; }
+.host-row:hover { background: var(--surface-2); }
+.host-main { display: flex; gap: 9px; min-width: 0; }
+.host-dot { flex-shrink: 0; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; }
+.dot--h1 { background: var(--hue-1); }
+.dot--h2 { background: var(--hue-2); }
+.dot--h3 { background: var(--hue-3); }
+.dot--h4 { background: var(--hue-4); }
+.host-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.host-addr {
+  margin-top: 3px;
+  color: var(--muted);
+  font-family: "SF Mono", "Fira Code", "Courier New", monospace;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+.host-note { margin-top: 2px; color: var(--faint); font-size: 10.5px; }
+.host-key {
+  color: var(--fg-2);
+  font-family: "SF Mono", "Fira Code", "Courier New", monospace;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+.host-key--none { color: var(--faint); font-family: inherit; }
+.ref-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: max-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--fg-2);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.ref-pill--zero { color: var(--faint); }
+.row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 1px; }
+.settings-hint {
+  margin: 10px 0 0;
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+.empty-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 58px 24px 52px;
+  border: 1px dashed var(--line-2);
+  border-radius: 10px;
+  background: var(--surface);
+  text-align: center;
+}
+.empty-ico {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 3px;
+  border-radius: 15px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.empty-title { color: var(--fg); font-size: 14px; font-weight: 650; }
+.empty-desc { max-width: 400px; margin: 0 0 10px; color: var(--muted); font-size: 11.5px; line-height: 1.7; }
+
+/* ── Modal & form shell ───────────────────────────────────────────────── */
+.mock-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--overlay);
+}
+.mock-overlay.is-open { display: flex; }
+.modal {
+  display: flex;
+  flex-direction: column;
+  width: 640px;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.modal--sm { width: 460px; }
+.modal--md { width: 510px; }
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 20px 22px 14px;
+}
+.modal-head__text { min-width: 0; }
+.modal-title { margin: 0; color: var(--fg); font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+.modal-sub { margin: 4px 0 0; color: var(--faint); font-size: 11px; line-height: 1.55; }
+.modal-close { margin-left: auto; flex-shrink: 0; }
+.modal-body { min-height: 0; overflow-y: auto; padding: 0 22px 20px; }
+.modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 13px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.foot-note { margin-right: auto; color: var(--faint); font-size: 10.5px; }
+
+/* ── Tunnel editor ────────────────────────────────────────────────────── */
+.tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+.tab {
+  padding: 6px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tab:hover { color: var(--fg-2); border-color: var(--line-2); }
+.tab.is-active { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.jump-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.jump-head .label { margin: 0; }
+.jump-links { display: flex; align-items: center; gap: 12px; }
+.picker { position: relative; }
+.picker__button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--fg);
+  font-size: 12.5px;
+  text-align: left;
+}
+.picker__button:hover { border-color: var(--line-2); }
+.picker__dot { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--hue-1); }
+.picker__alias { flex-shrink: 0; font-weight: 600; }
+.picker__addr {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: "SF Mono", "Fira Code", "Courier New", monospace;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker__chevron { flex-shrink: 0; margin-left: auto; color: var(--faint); transition: transform 0.15s ease; }
+.picker.is-open .picker__chevron { transform: rotate(180deg); }
+.picker__menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  left: 0;
+  z-index: 20;
+  display: none;
+  max-height: 245px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.picker.is-open .picker__menu { display: block; }
+.picker__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 9px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg-2);
+  font-size: 12px;
+  text-align: left;
+}
+.picker__option:hover { background: var(--surface-3); }
+.picker__option .dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; }
+.opt-alias { flex-shrink: 0; color: var(--fg); font-weight: 600; }
+.opt-addr {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: "SF Mono", "Fira Code", "Courier New", monospace;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker__option .check { margin-left: auto; color: var(--accent); flex-shrink: 0; }
+.picker__sep { height: 1px; margin: 4px 2px; background: var(--line); }
+.picker__action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11.5px;
+  text-align: left;
+}
+.picker__action:hover { background: var(--accent-soft); }
+.jump-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.jump-summary .mono { color: var(--fg-2); font-size: 10.5px; }
+.jump-summary__icon { flex-shrink: 0; color: var(--faint); }
+.jump-summary__spacer { flex: 1; }
+.jump-hint { margin: 5px 0 0; color: var(--faint); font-size: 10.5px; line-height: 1.55; }
+.mode-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.mode-toggle button {
+  padding: 3px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.mode-toggle button.is-active {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: var(--shadow);
+}
+.field-row--jump { grid-template-columns: 138px minmax(0, 1fr) 96px; }
+.forward-row {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 104px 48px;
+  gap: 7px;
+  align-items: start;
+  margin-bottom: 7px;
+}
+.forward-row .btn { padding: 8px 7px; font-size: 11px; }
+.small-label { margin-bottom: 4px; color: var(--faint); font-size: 10px; }
+.advanced-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--fg-2);
+  font-size: 12px;
+  text-align: left;
+}
+.advanced-toggle:hover { border-color: var(--line-2); }
+.advanced-toggle__left { display: inline-flex; align-items: center; gap: 6px; }
+.adv-caret { color: var(--faint); transition: transform 0.15s ease; }
+.advanced-body {
+  margin-top: -1px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 0 0 6px 6px;
+  background: var(--surface-2);
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.check-row input { accent-color: var(--accent); }
+.choice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.choice-card:last-of-type { margin-bottom: 0; }
+.choice-card:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.choice-card input { margin-top: 2px; flex-shrink: 0; accent-color: var(--accent); }
+.choice-body { min-width: 0; flex: 1; }
+.choice-title { display: flex; align-items: center; gap: 6px; color: var(--fg); font-size: 12px; font-weight: 600; }
+.choice-desc { margin-top: 3px; color: var(--faint); font-size: 10.5px; line-height: 1.55; }
+.choice-code { color: var(--fg-2); font-family: "SF Mono", "Fira Code", "Courier New", monospace; font-size: 10px; }
+.choice-field { margin-top: 8px; }
+.choice-field .input { font-family: "SF Mono", "Fira Code", "Courier New", monospace; font-size: 10.5px; }
+.choice-card:not(:has(input:checked)) .choice-field,
+.choice-card:not(:has(input:checked)) .choice-field-hint { display: none; }
+.command-area {
+  height: 150px;
+  font-family: "SF Mono", "Fira Code", "Courier New", monospace;
+  font-size: 11.5px;
+}
+.code {
+  font-family: "SF Mono", "Fira Code", "Courier New", monospace;
+  font-size: 10.5px;
+}
+
+/* ── Delete dialogs ───────────────────────────────────────────────────── */
+.delete-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 20px 22px 12px;
+}
+.danger-badge {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.delete-hero__text { min-width: 0; flex: 1; }
+.delete-hero .modal-close { margin-left: 0; }
+.affected-box {
+  overflow: hidden;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.affected-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--faint);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.affected-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--surface-3);
+}
+.affected-row:last-of-type { border-bottom: none; }
+.affected-name { color: var(--fg); font-size: 12px; font-weight: 600; }
+.affected-meta {
+  margin-top: 2px;
+  color: var(--faint);
+  font-family: "SF Mono", "Fira Code", "Courier New", monospace;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.affected-more {
+  padding: 8px 11px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+/* ── Workspace ────────────────────────────────────────────────────────── */
+.toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 9px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.toolbar__search { position: relative; flex: 1 1 260px; max-width: 390px; min-width: 200px; }
+.toolbar__search-icon {
+  position: absolute;
+  top: 50%;
+  left: 9px;
+  color: var(--faint);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.toolbar__search .input { padding-left: 30px; }
+.toolbar__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.chip:hover { border-color: var(--line-2); color: var(--fg-2); }
+.chip__count { font-size: 10.5px; opacity: 0.8; }
+.chip[aria-pressed="true"] { border-color: var(--line-2); background: var(--surface-3); color: var(--fg-2); }
+.chip--ok[aria-pressed="true"] { border-color: var(--ok-line); background: var(--ok-soft); color: var(--ok); }
+.toolbar__actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.view-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+.view-toggle__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 24px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+}
+.view-toggle__btn[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
+.workspace-main { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 18px 18px; }
+.result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.result-bar__actions { display: flex; gap: 6px; }
+.group-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+.group-header__drag { color: var(--faint); }
+.group-header__collapse { padding: 0; border: none; background: transparent; color: var(--muted); }
+.group-header__name { color: var(--fg); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.group-header__summary { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.group-header__health {
+  display: flex;
+  gap: 1px;
+  width: 56px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+.group-header__health-seg { height: 100%; min-width: 2px; }
+.seg--connected { background: var(--ok); }
+.seg--connecting { background: var(--warn); }
+.seg--failed { background: var(--danger); }
+.seg--disconnected { background: var(--faint); }
+.group-header__spacer { flex: 1; }
+.tunnel-table { width: 100%; margin-top: 2px; border-collapse: collapse; table-layout: fixed; }
+.tunnel-table th {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: left;
+}
+.tunnel-table td { padding: 9px 10px; border-bottom: 1px solid var(--surface-3); vertical-align: top; }
+.col-state { width: 34px; }
+.col-jump { width: 122px; }
+.col-forward { width: 178px; }
+.col-labels { width: 100px; }
+.col-actions { width: 64px; text-align: right; }
+.state-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--faint); }
+.state-dot[data-state="Connected"] { background: var(--ok); }
+.state-dot[data-state="Disconnected"] { border: 1.5px solid var(--faint); background: transparent; }
+.state-dot[data-state="Failed"] { border-radius: 2px; background: var(--danger); transform: rotate(45deg); }
+.cell-name__title { color: var(--fg); font-size: 12.5px; }
+.cell-name__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+.env-chip {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.cell-lines { display: flex; flex-direction: column; gap: 1px; }
+.cell-line { color: var(--fg-2); font-size: 11px; overflow-wrap: anywhere; }
+.cell-muted { color: var(--faint); font-size: 11px; }
+.cell-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+.label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--fg-2);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.label-chip__dot { width: 6px; height: 6px; border-radius: 50%; }
+.jump-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--fg-2);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.jump-tag svg { flex-shrink: 0; color: var(--faint); }
+.jump-tag__text { overflow: hidden; text-overflow: ellipsis; }
+.row-actions .icon-btn { margin-left: 1px; }
+
+/* ── Responsive showcase ──────────────────────────────────────────────── */
+@media (max-width: 1420px) {
+  .showcase { grid-template-columns: 1fr; }
+  .rail {
+    position: relative;
+    top: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    height: auto;
+    padding: 12px 16px;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .rail__brand { width: 100%; padding: 0 4px 6px; }
+  .rail__group, .rail__foot { display: none; }
+  .rail__item { width: auto; padding: 6px 9px; }
+  .stage { padding: 18px 16px 48px; }
+  .stage-top { flex-direction: column; gap: 10px; }
+  .stage-side { align-items: flex-start; }
+  .stage-modes { justify-content: flex-start; }
+}
+@media (max-width: 960px) {
+  .app-window { min-width: 900px; }
+  .stage { padding: 14px 0 44px; }
+  .stage-top, .stage-foot { width: calc(100% - 28px); }
+}
+</style>
+</head>
+<body>
+<div class="showcase">
+  <aside class="rail" aria-label="原型场景">
+    <div class="rail__brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="27" height="27" viewBox="0 0 27 27">
+          <rect width="27" height="27" rx="7" style="fill:var(--brand)"></rect>
+          <path d="M6.5 19v-5.2a7 7 0 0 1 14 0V19" fill="none" style="stroke:var(--on-accent)" stroke-width="2.1" stroke-linecap="round"></path>
+          <path d="M10.5 19v-4.8a3 3 0 0 1 6 0V19" fill="none" style="stroke:var(--on-accent)" stroke-width="2.1" stroke-linecap="round"></path>
+        </svg>
+      </span>
+      <div class="rail__brand-text">
+        <div class="rail__title">跳板机管理</div>
+        <div class="rail__sub">portunnel · 交互原型</div>
+      </div>
+    </div>
+
+    <div class="rail__group">全局外壳</div>
+    <button class="rail__item" type="button" data-scene="tunnel-page" aria-current="page">
+      <span class="rail__num">01</span><span>隧道页 · 侧栏展开</span>
+    </button>
+    <button class="rail__item" type="button" data-scene="sidebar-collapsed">
+      <span class="rail__num">12</span><span>侧栏折叠态</span>
+    </button>
+    <button class="rail__item" type="button" data-scene="future-nav">
+      <span class="rail__num">13</span><span>未来态 · 凭据占位</span>
+    </button>
+
+    <div class="rail__group">跳板机</div>
+    <button class="rail__item" type="button" data-scene="hosts-list">
+      <span class="rail__num">02</span><span>跳板机页 · 列表</span>
+    </button>
+    <button class="rail__item" type="button" data-scene="hosts-empty">
+      <span class="rail__num">03</span><span>跳板机页 · 空状态</span>
+    </button>
+    <button class="rail__item" type="button" data-scene="host-new">
+      <span class="rail__num">04</span><span>新建跳板机</span>
+    </button>
+    <button class="rail__item" type="button" data-scene="host-edit">
+      <span class="rail__num">05</span><span>编辑跳板机</span>
+    </button>
+    <button class="rail__item" type="button" data-scene="host-delete-protected">
+      <span class="rail__num">06</span><span>删除保护</span>
+    </button>
+    <button class="rail__item" type="button" data-scene="host-delete-plain">
+      <span class="rail__num">07</span><span>普通删除确认</span>
+    </button>
+
+    <div class="rail__group">隧道编辑器</div>
+    <button class="rail__item" type="button" data-scene="tunnel-linked">
+      <span class="rail__num">08</span><span>引用跳板机</span>
+    </button>
+    <button class="rail__item" type="button" data-scene="tunnel-manual">
+      <span class="rail__num">09</span><span>手工填写</span>
+    </button>
+    <button class="rail__item" type="button" data-scene="tunnel-key">
+      <span class="rail__num">10</span><span>私钥覆盖</span>
+    </button>
+
+    <div class="rail__group">工作区与系统</div>
+    <button class="rail__item" type="button" data-scene="workspace-badge">
+      <span class="rail__num">11</span><span>列表中的跳板机标记</span>
+    </button>
+    <button class="rail__item" type="button" data-scene="settings">
+      <span class="rail__num">14</span><span>设置页 · 系统配置</span>
+    </button>
+
+    <div class="rail__foot">
+      原型只演示界面与状态，不连接真实数据。点击左侧场景切换；侧栏折叠、未来态、弹窗、下拉与私钥单选均可操作。
+    </div>
+  </aside>
+
+  <main class="stage">
+    <div class="stage-top">
+      <div>
+        <div class="stage-kicker" id="sceneKicker">场景 01 / 14 · 全局外壳</div>
+        <h1 class="stage-title" id="sceneTitle">隧道页 · 侧栏展开</h1>
+        <p class="stage-desc" id="sceneDesc"></p>
+      </div>
+      <div class="stage-side">
+        <div class="theme-switch" role="group" aria-label="主题切换">
+          <button type="button" data-theme-choice="system" aria-pressed="true">跟随系统</button>
+          <button type="button" data-theme-choice="light" aria-pressed="false">明亮</button>
+          <button type="button" data-theme-choice="dark" aria-pressed="false">暗黑</button>
+        </div>
+        <div class="stage-modes" role="group" aria-label="原型状态">
+          <button type="button" id="sidebarModeBtn" aria-pressed="false">侧栏展开</button>
+          <button type="button" id="futureModeBtn" aria-pressed="false">未来态：关</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="app-frame">
+    <div class="app-window">
+      <header class="app-header">
+        <div class="app-header__brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="27" height="27" viewBox="0 0 27 27">
+              <rect width="27" height="27" rx="7" style="fill:var(--brand)"></rect>
+              <path d="M6.5 19v-5.2a7 7 0 0 1 14 0V19" fill="none" style="stroke:var(--on-accent)" stroke-width="2.1" stroke-linecap="round"></path>
+              <path d="M10.5 19v-4.8a3 3 0 0 1 6 0V19" fill="none" style="stroke:var(--on-accent)" stroke-width="2.1" stroke-linecap="round"></path>
+            </svg>
+          </span>
+          <span class="app-header__title">portunnel</span>
+        </div>
+        <div class="app-header__actions">
+          <button class="btn btn--ghost btn--sm" type="button" title="全部重连" aria-label="全部重连">
+            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11.5 6.2A4.7 4.7 0 1 0 11.5 8"></path><path d="M11.6 2.8v3.5H8.1"></path>
+            </svg>
+            全部重连
+          </button>
+          <button class="icon-btn" type="button" title="更多" aria-label="更多">
+            <svg width="17" height="17" viewBox="0 0 17 17" fill="currentColor" aria-hidden="true">
+              <circle cx="4" cy="8.5" r="1.35"></circle><circle cx="8.5" cy="8.5" r="1.35"></circle><circle cx="13" cy="8.5" r="1.35"></circle>
+            </svg>
+          </button>
+          <button class="icon-btn" id="settingsBtn" type="button" title="设置" aria-label="设置" data-goto="settings">
+            <svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+              <circle cx="8.5" cy="8.5" r="2.4"></circle>
+              <path d="M8.5 1.7v1.6M8.5 13.7v1.6M1.7 8.5h1.6M13.7 8.5h1.6M3.7 3.7l1.1 1.1M12.2 12.2l1.1 1.1M13.3 3.7l-1.1 1.1M4.8 12.2l-1.1 1.1" stroke-linecap="round"></path>
+            </svg>
+          </button>
+          <button class="btn btn--primary" id="headerAdd" type="button" data-goto="tunnel-linked" aria-label="新增隧道">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="M7 2.5v9M2.5 7h9"></path>
+            </svg>
+            <span id="headerAddLabel">新增隧道</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="app-body">
+        <aside class="app-sidebar" aria-label="业务导航">
+          <div class="app-sidebar__group">业务</div>
+          <button class="app-sidebar__item" type="button" data-nav="tunnel" data-goto="tunnel-page" title="隧道" aria-label="隧道" aria-current="page">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6.4 9.6a2.8 2.8 0 0 0 4 0l2.2-2.2a2.8 2.8 0 0 0-4-4L7.5 4.5"></path>
+              <path d="M9.6 6.4a2.8 2.8 0 0 0-4 0L3.4 8.6a2.8 2.8 0 0 0 4 4l1.1-1.1"></path>
+            </svg>
+            <span class="app-sidebar__label">隧道</span>
+          </button>
+          <button class="app-sidebar__item" type="button" data-nav="hosts" data-goto="hosts-list" title="跳板机" aria-label="跳板机">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="2.4" width="12" height="4.4" rx="1"></rect>
+              <rect x="2" y="9.2" width="12" height="4.4" rx="1"></rect>
+              <path d="M4.4 4.6h.01M4.4 11.4h.01M6.8 4.6h4.8M6.8 11.4h4.8"></path>
+            </svg>
+            <span class="app-sidebar__label">跳板机</span>
+          </button>
+          <button class="app-sidebar__item app-sidebar__item--future" type="button" disabled title="凭据管理（即将支持）" aria-label="凭据管理，即将支持">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="5.2" cy="10.8" r="2.7"></circle>
+              <path d="m7.2 8.8 5-5M10.3 5.7l1.5 1.5M11.8 4.2l1.5 1.5"></path>
+            </svg>
+            <span class="app-sidebar__label">凭据</span>
+            <span class="app-sidebar__soon">即将支持</span>
+          </button>
+
+          <div class="app-sidebar__spacer"></div>
+
+          <button class="app-sidebar__collapse" id="sidebarCollapse" type="button" title="收起侧栏" aria-label="收起侧栏">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9.5 3.5 5 8l4.5 4.5"></path>
+            </svg>
+            <span class="app-sidebar__collapse-label">收起侧栏</span>
+          </button>
+        </aside>
+
+        <div class="window-body">
+        <!-- Jump hosts · full business page -->
+        <section class="screen screen--hosts is-active" data-screen="screen-hosts">
+          <div class="business-head">
+            <div>
+              <h1 class="business-title">跳板机</h1>
+              <p class="business-sub">集中保存常用跳板机的连接信息；隧道通过引用复用，无需重复填写。跳板机属于业务模块，不再放在系统设置里。</p>
+            </div>
+            <button class="btn btn--primary btn--sm" type="button" data-goto="host-new">
+              <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                <path d="M7 2.5v9M2.5 7h9"></path>
+              </svg>
+              新增跳板机
+            </button>
+          </div>
+
+          <div class="business-body">
+            <div class="hosts-view" data-hosts-view="list">
+              <div class="hosts-card">
+                <div class="hosts-header" aria-hidden="true">
+                  <span>跳板机</span><span>默认私钥</span><span>引用</span><span style="text-align:right">操作</span>
+                </div>
+
+                <div class="host-row">
+                  <div class="host-main">
+                    <span class="host-dot dot--h1" aria-hidden="true"></span>
+                    <div>
+                      <div class="host-name">生产堡垒机 <span class="env-chip">PROD</span></div>
+                      <div class="host-addr">ops@10.20.0.8:22</div>
+                      <div class="host-note">生产环境统一入口</div>
+                    </div>
+                  </div>
+                  <div class="host-key">~/.ssh/id_ed25519</div>
+                  <div><span class="ref-pill">5 条隧道</span></div>
+                  <div class="row-actions">
+                    <button class="icon-btn icon-btn--sm" type="button" title="编辑生产堡垒机" aria-label="编辑生产堡垒机" data-goto="host-edit">
+                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m8.8 2.6 2.6 2.6M2.2 11.8l.6-2.7 6.2-6.2a.9.9 0 0 1 1.3 0l.8.8a.9.9 0 0 1 0 1.3L4.9 11.2l-2.7.6Z"></path>
+                      </svg>
+                    </button>
+                    <button class="icon-btn icon-btn--sm" type="button" title="删除生产堡垒机" aria-label="删除生产堡垒机" data-goto="host-delete-protected">
+                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M2.5 4h9M5.2 4V2.6h3.6V4M3.6 4l.5 7.4h5.8L10.4 4M5.8 6.3v3.2M8.2 6.3v3.2"></path>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="host-row">
+                  <div class="host-main">
+                    <span class="host-dot dot--h2" aria-hidden="true"></span>
+                    <div>
+                      <div class="host-name">预发跳板机</div>
+                      <div class="host-addr">deploy@staging.example.com:2222</div>
+                      <div class="host-note">预发与联调环境</div>
+                    </div>
+                  </div>
+                  <div class="host-key">~/.ssh/id_ed25519</div>
+                  <div><span class="ref-pill">2 条隧道</span></div>
+                  <div class="row-actions">
+                    <button class="icon-btn icon-btn--sm" type="button" title="编辑预发跳板机" aria-label="编辑预发跳板机" data-goto="host-edit">
+                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m8.8 2.6 2.6 2.6M2.2 11.8l.6-2.7 6.2-6.2a.9.9 0 0 1 1.3 0l.8.8a.9.9 0 0 1 0 1.3L4.9 11.2l-2.7.6Z"></path>
+                      </svg>
+                    </button>
+                    <button class="icon-btn icon-btn--sm" type="button" title="删除预发跳板机" aria-label="删除预发跳板机" data-goto="host-delete-protected">
+                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M2.5 4h9M5.2 4V2.6h3.6V4M3.6 4l.5 7.4h5.8L10.4 4M5.8 6.3v3.2M8.2 6.3v3.2"></path>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="host-row">
+                  <div class="host-main">
+                    <span class="host-dot dot--h4" aria-hidden="true"></span>
+                    <div>
+                      <div class="host-name">实验跳板机</div>
+                      <div class="host-addr">dev@192.168.50.10:22</div>
+                      <div class="host-note">临时实验环境</div>
+                    </div>
+                  </div>
+                  <div class="host-key host-key--none">自动选择默认私钥</div>
+                  <div><span class="ref-pill ref-pill--zero">0 条隧道</span></div>
+                  <div class="row-actions">
+                    <button class="icon-btn icon-btn--sm" type="button" title="编辑实验跳板机" aria-label="编辑实验跳板机" data-goto="host-edit">
+                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m8.8 2.6 2.6 2.6M2.2 11.8l.6-2.7 6.2-6.2a.9.9 0 0 1 1.3 0l.8.8a.9.9 0 0 1 0 1.3L4.9 11.2l-2.7.6Z"></path>
+                      </svg>
+                    </button>
+                    <button class="icon-btn icon-btn--sm" type="button" title="删除实验跳板机" aria-label="删除实验跳板机" data-goto="host-delete-plain">
+                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M2.5 4h9M5.2 4V2.6h3.6V4M3.6 4l.5 7.4h5.8L10.4 4M5.8 6.3v3.2M8.2 6.3v3.2"></path>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <p class="settings-hint">被隧道引用的跳板机不能直接删除；请先在隧道编辑器中解除引用。跳板机是业务实体，入口在左侧导航，不在系统设置里。</p>
+            </div>
+
+            <div class="hosts-view" data-hosts-view="empty" hidden>
+              <div class="empty-panel">
+                <div class="empty-ico" aria-hidden="true">
+                  <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M8.5 13.5a4 4 0 0 1 4-4h3.2a4 4 0 0 1 0 8h-1.2"></path>
+                    <path d="M17.5 12.5a4 4 0 0 1-4 4h-3.2a4 4 0 0 1 0-8h1.2"></path>
+                  </svg>
+                </div>
+                <div class="empty-title">还没有跳板机</div>
+                <p class="empty-desc">把常用的跳板机保存到这里，新增隧道时直接引用，不必重复填写用户名、地址和私钥。</p>
+                <button class="btn btn--primary" type="button" data-goto="host-new">
+                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                    <path d="M7 2.5v9M2.5 7h9"></path>
+                  </svg>
+                  新增跳板机
+                </button>
+              </div>
+              <p class="settings-hint">已有的旧隧道不受影响；它们仍使用自己的连接配置，也可以随时改为引用跳板机。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Settings · system configuration only -->
+        <section class="screen screen--settings" data-screen="screen-settings">
+          <div class="settings-page">
+            <div class="settings-head">
+              <button class="icon-btn" id="settingsBack" type="button" title="返回业务页" aria-label="返回业务页" data-goto="tunnel-page">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 3.5 5.5 8l4.5 4.5"></path>
+                </svg>
+              </button>
+              <h1 class="settings-head__title">设置</h1>
+            </div>
+            <div class="settings-body">
+              <nav class="settings-nav" aria-label="设置分区">
+                <button class="settings-nav__item" type="button" data-section="appearance" aria-current="page">外观</button>
+                <button class="settings-nav__item" type="button" data-section="list">列表</button>
+                <button class="settings-nav__item" type="button" data-section="language">语言与区域</button>
+                <button class="settings-nav__item" type="button" data-section="update">更新</button>
+                <button class="settings-nav__item" type="button" data-section="advanced">高级</button>
+              </nav>
+
+              <div class="settings-content">
+                <div class="notice notice--info settings-note">
+                  <svg class="notice__icon" width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.8"></circle><path d="M7.5 6.7v3.4M7.5 4.7h.01"></path></svg>
+                  <div>设置页只保留系统配置。隧道与跳板机属于业务模块，请从左侧业务导航进入；本页不再包含跳板机管理。</div>
+                </div>
+
+                <div class="settings-pane" data-settings-pane="appearance">
+                  <div class="section-head">
+                    <div>
+                      <h2 class="section-title">外观</h2>
+                      <p class="section-sub">主题偏好存储在本地；跟随系统时由操作系统的明暗模式决定。</p>
+                    </div>
+                  </div>
+                  <div class="theme-grid" role="group" aria-label="主题">
+                    <button class="theme-card" type="button" data-theme-card="system" aria-pressed="true">
+                      <span class="theme-card__swatch" aria-hidden="true"><i></i><i class="is-accent"></i><i></i></span>
+                      <span class="theme-card__name">跟随系统</span>
+                    </button>
+                    <button class="theme-card" type="button" data-theme-card="light" aria-pressed="false">
+                      <span class="theme-card__swatch" aria-hidden="true"><i></i><i class="is-accent"></i><i></i></span>
+                      <span class="theme-card__name">明亮</span>
+                    </button>
+                    <button class="theme-card" type="button" data-theme-card="dark" aria-pressed="false">
+                      <span class="theme-card__swatch" aria-hidden="true"><i></i><i class="is-accent"></i><i></i></span>
+                      <span class="theme-card__name">暗黑</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="settings-pane" data-settings-pane="list" hidden>
+                  <div class="section-head">
+                    <div>
+                      <h2 class="section-title">列表</h2>
+                      <p class="section-sub">默认视图只影响隧道工作区，不影响跳板机业务页。</p>
+                    </div>
+                  </div>
+                  <label class="choice-card">
+                    <input type="radio" name="settingsView" checked>
+                    <span class="choice-body">
+                      <span class="choice-title">卡片视图</span>
+                      <span class="choice-desc">按项目分组展示卡片，适合快速扫读环境与转发状态。</span>
+                    </span>
+                  </label>
+                  <label class="choice-card">
+                    <input type="radio" name="settingsView">
+                    <span class="choice-body">
+                      <span class="choice-title">列表视图</span>
+                      <span class="choice-desc">紧凑的行列布局，适合隧道数量较多的项目。</span>
+                    </span>
+                  </label>
+                </div>
+
+                <div class="settings-pane" data-settings-pane="language" hidden>
+                  <div class="section-head">
+                    <div>
+                      <h2 class="section-title">语言与区域</h2>
+                      <p class="section-sub">默认跟随系统语言；缺少翻译时回退到简体中文。</p>
+                    </div>
+                  </div>
+                  <label class="choice-card">
+                    <input type="radio" name="settingsLang" checked>
+                    <span class="choice-body"><span class="choice-title">跟随系统</span></span>
+                  </label>
+                  <label class="choice-card">
+                    <input type="radio" name="settingsLang">
+                    <span class="choice-body"><span class="choice-title">简体中文</span></span>
+                  </label>
+                  <label class="choice-card">
+                    <input type="radio" name="settingsLang">
+                    <span class="choice-body"><span class="choice-title">English</span></span>
+                  </label>
+                </div>
+
+                <div class="settings-pane" data-settings-pane="update" hidden>
+                  <div class="section-head">
+                    <div>
+                      <h2 class="section-title">更新</h2>
+                      <p class="section-sub">应用通过 GitHub Release 检查更新；发现新版本后由用户确认下载与安装。</p>
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <div>
+                      <div class="settings-row__title">当前版本 2.1.0</div>
+                      <div class="settings-row__desc">上次检查：刚刚</div>
+                    </div>
+                    <button class="btn btn--ghost btn--sm" type="button">检查更新</button>
+                  </div>
+                </div>
+
+                <div class="settings-pane" data-settings-pane="advanced" hidden>
+                  <div class="section-head">
+                    <div>
+                      <h2 class="section-title">高级</h2>
+                      <p class="section-sub">数据目录与恢复默认只影响本机应用配置，不触碰隧道、标签、密码和跳板机。</p>
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <div>
+                      <div class="settings-row__title">数据目录</div>
+                      <div class="settings-row__desc code">~/Library/Application Support/portunnel</div>
+                    </div>
+                    <button class="btn btn--ghost btn--sm" type="button">复制</button>
+                  </div>
+                  <div class="settings-row">
+                    <div>
+                      <div class="settings-row__title">恢复默认</div>
+                      <div class="settings-row__desc">重置主题、默认视图与语言，不删除业务数据。</div>
+                    </div>
+                    <button class="btn btn--ghost btn--sm" type="button">恢复默认</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Workspace -->
+        <section class="screen screen--workspace" data-screen="screen-workspace">
+          <div class="toolbar">
+            <div class="toolbar__search">
+              <svg class="toolbar__search-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+                <circle cx="6.2" cy="6.2" r="4.2"></circle><path d="m9.4 9.4 2.6 2.6"></path>
+              </svg>
+              <input class="input" type="text" placeholder="搜索名称 / 项目 / 环境 / 标签 / 主机 / 端口…" aria-label="搜索隧道">
+            </div>
+            <div class="toolbar__chips">
+              <button class="chip" type="button" aria-pressed="true">全部 <span class="chip__count">12</span></button>
+              <button class="chip chip--ok" type="button" aria-pressed="false">已连接 <span class="chip__count">3</span></button>
+              <button class="chip" type="button" aria-pressed="false">失败 <span class="chip__count">1</span></button>
+            </div>
+            <div class="toolbar__actions">
+              <span class="view-toggle" role="group" aria-label="视图切换">
+                <button class="view-toggle__btn" type="button" title="卡片视图" aria-label="卡片视图" aria-pressed="false">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+                    <rect x="2" y="2" width="5" height="5" rx="1"></rect><rect x="9" y="2" width="5" height="5" rx="1"></rect><rect x="2" y="9" width="5" height="5" rx="1"></rect><rect x="9" y="9" width="5" height="5" rx="1"></rect>
+                  </svg>
+                </button>
+                <button class="view-toggle__btn" type="button" title="行列列表" aria-label="行列列表" aria-pressed="true">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+                    <path d="M2.5 4h11M2.5 8h11M2.5 12h11"></path>
+                  </svg>
+                </button>
+              </span>
+            </div>
+          </div>
+
+          <div class="workspace-main">
+            <div class="result-bar">
+              <span>12 条结果</span>
+              <div class="result-bar__actions">
+                <button class="btn btn--ghost btn--sm" type="button">全部连接</button>
+                <button class="btn btn--ghost btn--sm" type="button">全部断开</button>
+              </div>
+            </div>
+
+            <div class="group-header">
+              <span class="group-header__drag" aria-hidden="true">
+                <svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor"><circle cx="3" cy="3" r="1"></circle><circle cx="9" cy="3" r="1"></circle><circle cx="3" cy="7" r="1"></circle><circle cx="9" cy="7" r="1"></circle><circle cx="3" cy="11" r="1"></circle><circle cx="9" cy="11" r="1"></circle></svg>
+              </span>
+              <button class="group-header__collapse" type="button" aria-label="收起分组">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 4.5 3.5 3 3.5-3"></path></svg>
+              </button>
+              <span class="group-header__name">生产环境</span>
+              <span class="group-header__summary">3 条 · 已连接 2/3</span>
+              <span class="group-header__health" aria-label="健康条">
+                <span class="group-header__health-seg seg--connected" style="width:47%"></span>
+                <span class="group-header__health-seg seg--connected" style="width:20%"></span>
+                <span class="group-header__health-seg seg--disconnected" style="width:33%"></span>
+              </span>
+              <span class="group-header__spacer"></span>
+              <button class="btn btn--ghost btn--sm" type="button">全部连接</button>
+              <button class="btn btn--ghost btn--sm" type="button">全部断开</button>
+            </div>
+
+            <table class="tunnel-table">
+              <thead>
+                <tr>
+                  <th class="col-state" aria-label="状态"></th>
+                  <th>名称</th>
+                  <th class="col-jump">跳板机</th>
+                  <th class="col-forward">转发</th>
+                  <th class="col-labels">标签</th>
+                  <th class="col-actions">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="state-dot" data-state="Connected" title="已连接"></span></td>
+                  <td>
+                    <div class="cell-name__title">订单服务</div>
+                    <div class="cell-name__meta"><span class="env-chip">PROD</span></div>
+                  </td>
+                  <td>
+                    <span class="jump-tag" title="来自跳板机库：ops@10.20.0.8:22">
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
+                        <circle cx="4" cy="6" r="2.2"></circle><path d="M6.2 6H10M8.3 6v1.8"></path>
+                      </svg>
+                      <span class="jump-tag__text">生产堡垒机</span>
+                    </span>
+                  </td>
+                  <td>
+                    <div class="cell-lines">
+                      <span class="cell-line">本地 :13306 → 10.0.1.20:3306</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="cell-labels">
+                      <span class="label-chip"><span class="label-chip__dot" style="background:var(--hue-1)"></span>核心</span>
+                      <span class="label-chip"><span class="label-chip__dot" style="background:var(--hue-2)"></span>MySQL</span>
+                    </div>
+                  </td>
+                  <td class="col-actions">
+                    <div class="row-actions">
+                      <button class="icon-btn icon-btn--sm" type="button" title="断开" aria-label="断开订单服务">
+                        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 6h6"></path></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td><span class="state-dot" data-state="Connected" title="已连接"></span></td>
+                  <td>
+                    <div class="cell-name__title">支付回调</div>
+                    <div class="cell-name__meta"><span class="env-chip">PROD</span></div>
+                  </td>
+                  <td>
+                    <span class="jump-tag" title="来自跳板机库：deploy@staging.example.com:2222">
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
+                        <circle cx="4" cy="6" r="2.2"></circle><path d="M6.2 6H10M8.3 6v1.8"></path>
+                      </svg>
+                      <span class="jump-tag__text">预发跳板机</span>
+                    </span>
+                  </td>
+                  <td>
+                    <div class="cell-lines">
+                      <span class="cell-line">本地 :18080 → 10.0.2.31:8080</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="cell-labels">
+                      <span class="label-chip"><span class="label-chip__dot" style="background:var(--hue-3)"></span>支付</span>
+                    </div>
+                  </td>
+                  <td class="col-actions">
+                    <div class="row-actions">
+                      <button class="icon-btn icon-btn--sm" type="button" title="断开" aria-label="断开支付回调">
+                        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 6h6"></path></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td><span class="state-dot" data-state="Disconnected" title="未连接"></span></td>
+                  <td>
+                    <div class="cell-name__title">报表库只读</div>
+                    <div class="cell-name__meta"><span class="env-chip">PROD</span></div>
+                  </td>
+                  <td>
+                    <span class="jump-tag" title="来自跳板机库：dev@192.168.50.10:22">
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
+                        <circle cx="4" cy="6" r="2.2"></circle><path d="M6.2 6H10M8.3 6v1.8"></path>
+                      </svg>
+                      <span class="jump-tag__text">实验跳板机</span>
+                    </span>
+                  </td>
+                  <td>
+                    <div class="cell-lines">
+                      <span class="cell-line">本地 :15432 → 10.0.3.40:5432</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="cell-labels">
+                      <span class="label-chip"><span class="label-chip__dot" style="background:var(--hue-4)"></span>报表</span>
+                    </div>
+                  </td>
+                  <td class="col-actions">
+                    <div class="row-actions">
+                      <button class="icon-btn icon-btn--sm" type="button" title="连接" aria-label="连接报表库只读">
+                        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 2.6 9 6l-5.6 3.4V2.6Z"></path></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        </div>
+      </div>
+
+      <footer class="status-bar">
+        <span id="statusSummary">3 个项目 · 12 条隧道 · 3 条已连接</span>
+        <span class="status-bar__shortcuts"><span>⌘F 搜索</span><span>⌘, 设置</span></span>
+      </footer>
+
+      <!-- ── New jump host ─────────────────────────────────────────────── -->
+      <div class="mock-overlay" id="overlay-host-new" data-back="hosts-list">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="newHostTitle">
+          <div class="modal-head">
+            <div class="modal-head__text">
+              <h3 class="modal-title" id="newHostTitle">新增跳板机</h3>
+              <p class="modal-sub">保存后可在隧道编辑器中直接引用。</p>
+            </div>
+            <button class="icon-btn modal-close" type="button" aria-label="关闭" data-back="hosts-list">
+              <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m3.5 3.5 8 8M11.5 3.5l-8 8"></path></svg>
+            </button>
+          </div>
+          <div class="modal-body">
+            <div class="field">
+              <label class="label" for="newAlias">别名<span class="required">*</span></label>
+              <input class="input" id="newAlias" value="测试堡垒机" placeholder="例如：生产堡垒机">
+              <p class="field-hint">用于在隧道编辑器中识别，建议简短明确。</p>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label class="label" for="newUser">用户名<span class="required">*</span></label>
+                <input class="input" id="newUser" value="ops">
+              </div>
+              <div class="field">
+                <label class="label" for="newHost">主机<span class="required">*</span></label>
+                <input class="input is-error" id="newHost" value="" placeholder="IP 或域名">
+                <div class="field-error">
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="6" cy="6" r="4.5"></circle><path d="M6 3.6v3M6 8.5h.01"></path></svg>
+                  主机不能为空
+                </div>
+              </div>
+            </div>
+            <div class="field">
+              <label class="label" for="newPort">端口</label>
+              <input class="input is-error" id="newPort" value="70000" style="max-width:140px">
+              <div class="field-error">
+                <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="6" cy="6" r="4.5"></circle><path d="M6 3.6v3M6 8.5h.01"></path></svg>
+                端口必须是 1–65535 的数字
+              </div>
+              <p class="field-hint">默认 22；允许 1–65535。</p>
+            </div>
+            <div class="field">
+              <label class="label" for="newKey">默认私钥<span class="optional">选填</span></label>
+              <div class="input-with-btn">
+                <input class="input" id="newKey" placeholder="自动使用 SSH 默认私钥">
+                <button class="btn btn--ghost btn--sm" type="button">选择文件</button>
+              </div>
+              <p class="field-hint">留空时按 ~/.ssh/id_ed25519、id_rsa 等顺序尝试；该私钥也用于目标机二级登录。</p>
+            </div>
+            <div class="field">
+              <label class="label" for="newNote">备注<span class="optional">选填</span></label>
+              <textarea class="textarea" id="newNote" placeholder="例如：生产环境统一入口"></textarea>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <span class="foot-note">请先修正 2 处错误</span>
+            <button class="btn btn--ghost" type="button" data-back="hosts-list">取消</button>
+            <button class="btn btn--primary" type="button" disabled>保存</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Edit jump host ────────────────────────────────────────────── -->
+      <div class="mock-overlay" id="overlay-host-edit" data-back="hosts-list">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="editHostTitle">
+          <div class="modal-head">
+            <div class="modal-head__text">
+              <h3 class="modal-title" id="editHostTitle">编辑跳板机</h3>
+              <p class="modal-sub">生产堡垒机 · 保存后同步更新引用它的隧道</p>
+            </div>
+            <button class="icon-btn modal-close" type="button" aria-label="关闭" data-back="hosts-list">
+              <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m3.5 3.5 8 8M11.5 3.5l-8 8"></path></svg>
+            </button>
+          </div>
+          <div class="modal-body">
+            <div class="notice notice--info">
+              <svg class="notice__icon" width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.8"></circle><path d="M7.5 6.7v3.4M7.5 4.7h.01"></path></svg>
+              <div><strong>将影响 5 条隧道</strong><br>保存后，引用此跳板机的隧道会使用新的连接参数；私钥变更也会同时影响目标机二级登录。</div>
+            </div>
+            <div class="field">
+              <label class="label" for="editAlias">别名<span class="required">*</span></label>
+              <input class="input" id="editAlias" value="生产堡垒机">
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label class="label" for="editUser">用户名<span class="required">*</span></label>
+                <input class="input" id="editUser" value="ops">
+              </div>
+              <div class="field">
+                <label class="label" for="editHost">主机<span class="required">*</span></label>
+                <input class="input" id="editHost" value="10.20.0.8">
+              </div>
+            </div>
+            <div class="field">
+              <label class="label" for="editPort">端口</label>
+              <input class="input" id="editPort" value="22" style="max-width:140px">
+            </div>
+            <div class="field">
+              <label class="label" for="editKey">默认私钥<span class="optional">选填</span></label>
+              <div class="input-with-btn">
+                <input class="input code" id="editKey" value="~/.ssh/id_ed25519">
+                <button class="btn btn--ghost btn--sm" type="button">选择文件</button>
+              </div>
+              <p class="field-hint">该私钥也用于目标机二级登录；单条隧道可在「高级选项」中覆盖。</p>
+            </div>
+            <div class="field">
+              <label class="label" for="editNote">备注<span class="optional">选填</span></label>
+              <textarea class="textarea" id="editNote">生产环境统一入口；变更前请确认引用隧道的目标机是否共用这份私钥。</textarea>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <span class="foot-note">5 条隧道将受影响</span>
+            <button class="btn btn--ghost" type="button" data-back="hosts-list">取消</button>
+            <button class="btn btn--primary" type="button" data-back="hosts-list">保存修改</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Delete protected ──────────────────────────────────────────── -->
+      <div class="mock-overlay" id="overlay-delete-protected" data-back="hosts-list">
+        <div class="modal modal--md" role="dialog" aria-modal="true" aria-labelledby="deleteProtectedTitle">
+          <div class="delete-hero">
+            <span class="danger-badge" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 5.2v3.6M8.5 11.7h.01"></path><path d="M7.2 2.4 1.9 11.6a1.5 1.5 0 0 0 1.3 2.2h10.6a1.5 1.5 0 0 0 1.3-2.2L9.8 2.4a1.5 1.5 0 0 0-2.6 0Z"></path></svg>
+            </span>
+            <div class="delete-hero__text">
+              <h3 class="modal-title" id="deleteProtectedTitle">无法删除「生产堡垒机」</h3>
+              <p class="modal-sub">该跳板机正被 5 条隧道引用。请先让这些隧道改用其他跳板机或「手工填写」，再回来删除。</p>
+            </div>
+            <button class="icon-btn modal-close" type="button" aria-label="关闭" data-back="hosts-list">
+              <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m3.5 3.5 8 8M11.5 3.5l-8 8"></path></svg>
+            </button>
+          </div>
+          <div class="modal-body">
+            <div class="notice notice--warn">
+              <svg class="notice__icon" width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.2" y="6.5" width="8.6" height="6.3" rx="1.2"></rect><path d="M5.2 6.5V5a2.3 2.3 0 0 1 4.6 0v1.5"></path></svg>
+              <div>为避免隧道连接失效，被引用的跳板机不能直接删除。受影响的隧道不会被自动修改。</div>
+            </div>
+            <div class="affected-box">
+              <div class="affected-head"><span>受影响的隧道</span><span>5 条</span></div>
+              <div class="affected-row">
+                <div>
+                  <div class="affected-name">订单服务</div>
+                  <div class="affected-meta">本地 :13306 → 10.0.1.20:3306</div>
+                </div>
+              </div>
+              <div class="affected-row">
+                <div>
+                  <div class="affected-name">支付回调</div>
+                  <div class="affected-meta">本地 :18080 → 10.0.2.31:8080</div>
+                </div>
+              </div>
+              <div class="affected-row">
+                <div>
+                  <div class="affected-name">报表库只读</div>
+                  <div class="affected-meta">本地 :15432 → 10.0.3.40:5432</div>
+                </div>
+              </div>
+              <div class="affected-more">等 5 条隧道</div>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <span class="foot-note">引用数变为 0 后才可删除</span>
+            <button class="btn btn--ghost" type="button" data-back="hosts-list">取消</button>
+            <button class="btn btn--danger" type="button" disabled>无法删除</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Delete plain ──────────────────────────────────────────────── -->
+      <div class="mock-overlay" id="overlay-delete-plain" data-back="hosts-list">
+        <div class="modal modal--sm" role="dialog" aria-modal="true" aria-labelledby="deletePlainTitle">
+          <div class="delete-hero">
+            <span class="danger-badge" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 4.5h10.4M6 4.5V3h4v1.5M4.1 4.5l.6 8.5h6.6l.6-8.5M6.6 7v3.6M9.4 7v3.6"></path></svg>
+            </span>
+            <div class="delete-hero__text">
+              <h3 class="modal-title" id="deletePlainTitle">删除跳板机</h3>
+              <p class="modal-sub">确定要删除「实验跳板机」吗？</p>
+            </div>
+            <button class="icon-btn modal-close" type="button" aria-label="关闭" data-back="hosts-list">
+              <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m3.5 3.5 8 8M11.5 3.5l-8 8"></path></svg>
+            </button>
+          </div>
+          <div class="modal-body">
+            <p style="margin:0 0 4px;color:var(--muted);font-size:12px;line-height:1.65">该跳板机未被任何隧道引用。删除后无法恢复，但不会影响现有隧道的连接。</p>
+          </div>
+          <div class="modal-foot">
+            <button class="btn btn--ghost" type="button" data-back="hosts-list">取消</button>
+            <button class="btn btn--danger" type="button" data-back="hosts-list">删除</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Tunnel editor · linked host ───────────────────────────────── -->
+      <div class="mock-overlay" id="overlay-tunnel-linked" data-back="tunnel-page">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="linkedTitle">
+          <div class="modal-head">
+            <div class="modal-head__text">
+              <h3 class="modal-title" id="linkedTitle">编辑隧道</h3>
+              <p class="modal-sub">订单服务 · 生产环境</p>
+            </div>
+            <button class="icon-btn modal-close" type="button" aria-label="关闭" data-back="tunnel-page">
+              <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m3.5 3.5 8 8M11.5 3.5l-8 8"></path></svg>
+            </button>
+          </div>
+          <div class="modal-body">
+            <div class="tabs" role="tablist" aria-label="编辑方式">
+              <button class="tab is-active" type="button" data-tab="form" role="tab" aria-selected="true">表单填写</button>
+              <button class="tab" type="button" data-tab="command" role="tab" aria-selected="false">粘贴命令</button>
+            </div>
+
+            <div class="tab-pane" data-pane="form">
+              <div class="jump-block">
+                <div class="jump-head">
+                  <label class="label">跳板机</label>
+                  <div class="jump-links">
+                    <button class="link-btn" type="button" data-goto="host-new">
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5v7M2.5 6h7"></path></svg>
+                      新建跳板机
+                    </button>
+                    <button class="link-btn" type="button" data-goto="tunnel-manual">改用手工填写</button>
+                  </div>
+                </div>
+                <div class="picker">
+                  <button class="picker__button" type="button" aria-haspopup="listbox">
+                    <span class="picker__dot" aria-hidden="true"></span>
+                    <span class="picker__alias">生产堡垒机</span>
+                    <span class="picker__addr">ops@10.20.0.8:22</span>
+                    <svg class="picker__chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3 3.5-3"></path></svg>
+                  </button>
+                  <div class="picker__menu" role="listbox" aria-label="选择跳板机">
+                    <button class="picker__option" type="button" role="option" aria-selected="true" data-alias="生产堡垒机" data-addr="ops@10.20.0.8:22" data-key="~/.ssh/id_ed25519">
+                      <span class="dot" style="background:var(--hue-1)"></span>
+                      <span class="opt-alias">生产堡垒机</span>
+                      <span class="opt-addr">ops@10.20.0.8:22</span>
+                      <span class="check">✓</span>
+                    </button>
+                    <button class="picker__option" type="button" role="option" data-alias="预发跳板机" data-addr="deploy@staging.example.com:2222" data-key="~/.ssh/id_ed25519">
+                      <span class="dot" style="background:var(--hue-2)"></span>
+                      <span class="opt-alias">预发跳板机</span>
+                      <span class="opt-addr">deploy@staging.example.com:2222</span>
+                      <span class="check" hidden>✓</span>
+                    </button>
+                    <button class="picker__option" type="button" role="option" data-alias="实验跳板机" data-addr="dev@192.168.50.10:22" data-key="自动选择默认私钥">
+                      <span class="dot" style="background:var(--hue-4)"></span>
+                      <span class="opt-alias">实验跳板机</span>
+                      <span class="opt-addr">dev@192.168.50.10:22</span>
+                      <span class="check" hidden>✓</span>
+                    </button>
+                    <div class="picker__sep"></div>
+                    <button class="picker__action" type="button" data-goto="host-new">
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5v7M2.5 6h7"></path></svg>
+                      新建跳板机
+                    </button>
+                    <button class="picker__action" type="button" data-goto="tunnel-manual">手工填写（临时）</button>
+                  </div>
+                </div>
+                <div class="jump-summary">
+                  <svg class="jump-summary__icon" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="4" cy="6" r="2.2"></circle><path d="M6.2 6H10M8.3 6v1.8"></path></svg>
+                  <span class="mono sum-addr">ops@10.20.0.8:22</span>
+                  <span>· 默认私钥 <span class="mono sum-key">~/.ssh/id_ed25519</span></span>
+                  <span class="jump-summary__spacer"></span>
+                  <button class="link-btn" type="button" data-goto="host-edit">编辑跳板机</button>
+                </div>
+                <p class="jump-hint">默认私钥同时用于跳板机认证和目标机的二级登录；如需单独覆盖，请展开「高级选项」。</p>
+              </div>
+
+              <div class="field" style="margin-top:14px">
+                <label class="label">转发规则<span class="required">*</span></label>
+                <div class="forward-row">
+                  <div><div class="small-label">本地端口</div><input class="input" value="13306"></div>
+                  <div><div class="small-label">目标主机</div><input class="input" value="10.0.1.20"></div>
+                  <div><div class="small-label">目标端口</div><input class="input" value="3306"></div>
+                  <div style="padding-top:18px"><button class="btn btn--ghost" type="button">删除</button></div>
+                </div>
+                <button class="btn btn--ghost btn--sm" type="button">+ 添加转发规则</button>
+                <p class="field-hint">目标主机是从跳板机看过去的地址（如内网 IP 或内网域名）。</p>
+              </div>
+
+              <div class="field">
+                <label class="label" for="linkedName">显示名称<span class="optional">选填</span></label>
+                <input class="input" id="linkedName" value="订单服务">
+              </div>
+
+              <button class="advanced-toggle" type="button" data-toggle="advanced" data-target="linkedAdvanced">
+                <span class="advanced-toggle__left">
+                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 2.5 3 3.5-3 3.5"></path></svg>
+                  高级选项
+                </span>
+                <svg class="adv-caret" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3 3.5-3"></path></svg>
+              </button>
+              <div class="advanced-body" id="linkedAdvanced" hidden>
+                <label class="check-row"><input type="checkbox"> 监听所有网卡 (-g)</label>
+                <p class="field-hint" style="margin-top:8px">私钥继承自跳板机「生产堡垒机」：<span class="code">~/.ssh/id_ed25519</span>。查看场景 09 可比较覆盖状态。</p>
+              </div>
+            </div>
+
+            <div class="tab-pane" data-pane="command" hidden>
+              <label class="label" for="linkedCommand">ssh 命令</label>
+              <textarea class="textarea command-area" id="linkedCommand">ssh -fNg -L 13306:10.0.1.20:3306 ops@10.20.0.8</textarea>
+              <p class="field-hint">切换回「表单填写」时会重新解析这条命令。包含多跳或 -D / -R 的旧配置请继续使用此方式。</p>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn btn--ghost" type="button" data-back="tunnel-page">取消</button>
+            <button class="btn btn--primary" type="button" data-back="tunnel-page">保存</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Tunnel editor · manual jump host ──────────────────────────── -->
+      <div class="mock-overlay" id="overlay-tunnel-manual" data-back="tunnel-page">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="manualTitle">
+          <div class="modal-head">
+            <div class="modal-head__text">
+              <h3 class="modal-title" id="manualTitle">编辑隧道</h3>
+              <p class="modal-sub">订单服务 · 生产环境</p>
+            </div>
+            <button class="icon-btn modal-close" type="button" aria-label="关闭" data-back="tunnel-page">
+              <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m3.5 3.5 8 8M11.5 3.5l-8 8"></path></svg>
+            </button>
+          </div>
+          <div class="modal-body">
+            <div class="tabs" role="tablist" aria-label="编辑方式">
+              <button class="tab is-active" type="button" data-tab="form" role="tab" aria-selected="true">表单填写</button>
+              <button class="tab" type="button" data-tab="command" role="tab" aria-selected="false">粘贴命令</button>
+            </div>
+
+            <div class="tab-pane" data-pane="form">
+              <div class="jump-head">
+                <label class="label">跳板机</label>
+                <div class="mode-toggle" role="group" aria-label="跳板机填写方式">
+                  <button type="button" data-goto="tunnel-linked">从跳板机库</button>
+                  <button class="is-active" type="button" aria-pressed="true">手工填写</button>
+                </div>
+              </div>
+
+              <div class="notice notice--warn" style="margin-top:8px">
+                <svg class="notice__icon" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M7 4.5v3M7 9.2h.01"></path><circle cx="7" cy="7" r="5.4"></circle></svg>
+                <div>手工填写的连接信息只保存在这条隧道里，不会加入跳板机库，其他隧道无法复用。</div>
+              </div>
+
+              <div class="field-row field-row--jump">
+                <div class="field">
+                  <label class="label" for="manualUser">用户名</label>
+                  <input class="input" id="manualUser" value="ops">
+                </div>
+                <div class="field">
+                  <label class="label" for="manualHost">主机</label>
+                  <input class="input" id="manualHost" value="10.20.0.8">
+                </div>
+                <div class="field">
+                  <label class="label" for="manualPort">端口</label>
+                  <input class="input" id="manualPort" value="22">
+                </div>
+              </div>
+
+              <div class="field" style="margin-top:2px">
+                <label class="label">转发规则<span class="required">*</span></label>
+                <div class="forward-row">
+                  <div><div class="small-label">本地端口</div><input class="input" value="13306"></div>
+                  <div><div class="small-label">目标主机</div><input class="input" value="10.0.1.20"></div>
+                  <div><div class="small-label">目标端口</div><input class="input" value="3306"></div>
+                  <div style="padding-top:18px"><button class="btn btn--ghost" type="button">删除</button></div>
+                </div>
+                <button class="btn btn--ghost btn--sm" type="button">+ 添加转发规则</button>
+              </div>
+
+              <div class="field">
+                <label class="label" for="manualName">显示名称<span class="optional">选填</span></label>
+                <input class="input" id="manualName" value="订单服务">
+              </div>
+
+              <button class="advanced-toggle" type="button" data-toggle="advanced" data-target="manualAdvanced">
+                <span class="advanced-toggle__left">
+                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 2.5 3 3.5-3 3.5"></path></svg>
+                  高级选项
+                </span>
+                <svg class="adv-caret" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3 3.5-3"></path></svg>
+              </button>
+              <div class="advanced-body" id="manualAdvanced" hidden>
+                <label class="check-row"><input type="checkbox"> 监听所有网卡 (-g)</label>
+                <p class="field-hint" style="margin-top:8px">手工模式未关联跳板机，私钥需在此处单独填写；留空时使用 SSH 默认私钥。</p>
+              </div>
+            </div>
+
+            <div class="tab-pane" data-pane="command" hidden>
+              <label class="label" for="manualCommand">ssh 命令</label>
+              <textarea class="textarea command-area" id="manualCommand">ssh -fNg -L 13306:10.0.1.20:3306 ops@10.20.0.8</textarea>
+              <p class="field-hint">切换回「表单填写」时会重新解析这条命令。</p>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn btn--ghost" type="button" data-back="tunnel-page">取消</button>
+            <button class="btn btn--primary" type="button" data-back="tunnel-page">保存</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Tunnel editor · key override ──────────────────────────────── -->
+      <div class="mock-overlay" id="overlay-tunnel-key" data-back="tunnel-page">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="keyTitle">
+          <div class="modal-head">
+            <div class="modal-head__text">
+              <h3 class="modal-title" id="keyTitle">编辑隧道</h3>
+              <p class="modal-sub">订单服务 · 高级选项</p>
+            </div>
+            <button class="icon-btn modal-close" type="button" aria-label="关闭" data-back="tunnel-page">
+              <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m3.5 3.5 8 8M11.5 3.5l-8 8"></path></svg>
+            </button>
+          </div>
+          <div class="modal-body">
+            <div class="tabs" role="tablist" aria-label="编辑方式">
+              <button class="tab is-active" type="button" data-tab="form" role="tab" aria-selected="true">表单填写</button>
+              <button class="tab" type="button" data-tab="command" role="tab" aria-selected="false">粘贴命令</button>
+            </div>
+
+            <div class="tab-pane" data-pane="form">
+              <div class="jump-head">
+                <label class="label">跳板机</label>
+                <div class="jump-links"><button class="link-btn" type="button" data-goto="tunnel-linked">返回基础设置</button></div>
+              </div>
+              <div class="picker">
+                <button class="picker__button" type="button" aria-haspopup="listbox">
+                  <span class="picker__dot" aria-hidden="true"></span>
+                  <span class="picker__alias">生产堡垒机</span>
+                  <span class="picker__addr">ops@10.20.0.8:22</span>
+                  <svg class="picker__chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3 3.5-3"></path></svg>
+                </button>
+                <div class="picker__menu" role="listbox" aria-label="选择跳板机">
+                  <button class="picker__option" type="button" role="option" aria-selected="true" data-alias="生产堡垒机" data-addr="ops@10.20.0.8:22" data-key="~/.ssh/id_ed25519">
+                    <span class="dot" style="background:var(--hue-1)"></span><span class="opt-alias">生产堡垒机</span><span class="opt-addr">ops@10.20.0.8:22</span><span class="check">✓</span>
+                  </button>
+                  <button class="picker__option" type="button" role="option" data-alias="预发跳板机" data-addr="deploy@staging.example.com:2222" data-key="~/.ssh/id_ed25519">
+                    <span class="dot" style="background:var(--hue-2)"></span><span class="opt-alias">预发跳板机</span><span class="opt-addr">deploy@staging.example.com:2222</span><span class="check" hidden>✓</span>
+                  </button>
+                  <div class="picker__sep"></div>
+                  <button class="picker__action" type="button" data-goto="host-new">新建跳板机</button>
+                  <button class="picker__action" type="button" data-goto="tunnel-manual">手工填写（临时）</button>
+                </div>
+              </div>
+              <div class="jump-summary">
+                <svg class="jump-summary__icon" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="4" cy="6" r="2.2"></circle><path d="M6.2 6H10M8.3 6v1.8"></path></svg>
+                <span class="mono sum-addr">ops@10.20.0.8:22</span>
+                <span>· 默认私钥 <span class="mono sum-key">~/.ssh/id_ed25519</span></span>
+                <span class="jump-summary__spacer"></span>
+                <button class="link-btn" type="button" data-goto="host-edit">编辑跳板机</button>
+              </div>
+
+              <button class="advanced-toggle" type="button" data-toggle="advanced" data-target="keyAdvanced">
+                <span class="advanced-toggle__left">
+                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 2.5 3 3.5-3 3.5"></path></svg>
+                  高级选项
+                </span>
+                <svg class="adv-caret" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:rotate(180deg)"><path d="m2.5 4.5 3.5 3 3.5-3"></path></svg>
+              </button>
+              <div class="advanced-body" id="keyAdvanced">
+                <label class="check-row"><input type="checkbox"> 监听所有网卡 (-g)</label>
+
+                <div class="label" style="margin-top:14px">私钥</div>
+                <label class="choice-card">
+                  <input type="radio" name="tunnelKeyMode" value="inherit">
+                  <span class="choice-body">
+                    <span class="choice-title">继承跳板机默认私钥</span>
+                    <span class="choice-desc">沿用「生产堡垒机」的 <span class="choice-code">~/.ssh/id_ed25519</span>。跳板机设置变更后自动跟随。</span>
+                  </span>
+                </label>
+                <label class="choice-card">
+                  <input type="radio" name="tunnelKeyMode" value="override" checked>
+                  <span class="choice-body">
+                    <span class="choice-title">为此隧道指定其他私钥</span>
+                    <span class="choice-desc">仅覆盖这条隧道；该私钥同时用于跳板机与目标机二级登录。</span>
+                    <span class="choice-field">
+                      <input class="input" value="~/.ssh/id_rsa_legacy" aria-label="隧道级私钥路径">
+                    </span>
+                    <span class="choice-field-hint field-hint" style="display:block">留空时回退到跳板机默认私钥。路径不存在会在保存时提示。</span>
+                  </span>
+                </label>
+                <p class="field-hint" style="margin-top:8px">目标机如果要求另一份私钥，本期不支持；请改用密码登录或在目标机安装公钥。</p>
+              </div>
+            </div>
+
+            <div class="tab-pane" data-pane="command" hidden>
+              <label class="label" for="keyCommand">ssh 命令</label>
+              <textarea class="textarea command-area" id="keyCommand">ssh -fNg -i ~/.ssh/id_rsa_legacy -L 13306:10.0.1.20:3306 ops@10.20.0.8</textarea>
+              <p class="field-hint">在命令模式中，私钥通过 -i 参数体现。</p>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn btn--ghost" type="button" data-back="tunnel-page">取消</button>
+            <button class="btn btn--primary" type="button" data-back="tunnel-page">保存</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    </div>
+
+    <p class="stage-foot">界面为设计原型；全局业务侧栏、系统设置页与颜色均按 portunnel 现有 token 与外壳结构对齐。</p>
+  </main>
+</div>
+
+<script>
+(function () {
+  var scenes = {
+    "tunnel-page": {
+      n: 1, group: "全局外壳", title: "隧道页 · 侧栏展开",
+      base: "screen-workspace", overlay: null, sidebar: "expanded", future: false,
+      status: "3 个项目 · 12 条隧道 · 3 条已连接",
+      desc: "全局左侧导航高亮「隧道」，右侧是现有隧道列表的压缩版。<strong>验证：</strong>侧栏是否让业务模块一眼可见，列表在 184px 侧栏旁是否仍然可读，顶栏「新增」是否明确属于当前页。"
+    },
+    "hosts-list": {
+      n: 2, group: "跳板机", title: "跳板机页 · 列表",
+      base: "screen-hosts", overlay: null, sidebar: "expanded", hostsView: "list",
+      status: "3 台跳板机 · 12 条隧道",
+      desc: "跳板机成为与隧道并列的业务页面。<strong>验证：</strong>吸顶头、说明与新增入口是否清楚；别名、地址、默认私钥和引用数能否一眼扫清；编辑、删除是否容易找到。"
+    },
+    "hosts-empty": {
+      n: 3, group: "跳板机", title: "跳板机页 · 空状态",
+      base: "screen-hosts", overlay: null, sidebar: "expanded", hostsView: "empty",
+      status: "0 台跳板机 · 12 条隧道",
+      desc: "还没有任何跳板机时的业务页首屏。<strong>验证：</strong>说明是否讲清价值，主按钮是否突出，旧隧道不受影响的提示是否必要。"
+    },
+    "host-new": {
+      n: 4, group: "跳板机", title: "新建跳板机",
+      base: "screen-hosts", overlay: "overlay-host-new", sidebar: "expanded", hostsView: "list",
+      status: "3 台跳板机 · 12 条隧道",
+      desc: "新建跳板机的表单，故意保留两处错误以展示校验。<strong>验证：</strong>字段分组、端口范围错误、私钥留空的含义，以及错误提示是否就地显示、不打断填写。"
+    },
+    "host-edit": {
+      n: 5, group: "跳板机", title: "编辑跳板机",
+      base: "screen-hosts", overlay: "overlay-host-edit", sidebar: "expanded", hostsView: "list",
+      status: "3 台跳板机 · 12 条隧道",
+      desc: "编辑已有跳板机并提示影响范围。<strong>验证：</strong>预填是否完整，「将影响 5 条隧道」和私钥同时影响目标机登录这两件事是否被看见。"
+    },
+    "host-delete-protected": {
+      n: 6, group: "跳板机", title: "删除保护",
+      base: "screen-hosts", overlay: "overlay-delete-protected", sidebar: "expanded", hostsView: "list",
+      status: "3 台跳板机 · 12 条隧道",
+      desc: "被隧道引用的跳板机禁止直接删除。<strong>验证：</strong>受影响隧道列表是否足以解释原因，禁用按钮与说明是否让人知道下一步该做什么。"
+    },
+    "host-delete-plain": {
+      n: 7, group: "跳板机", title: "普通删除确认",
+      base: "screen-hosts", overlay: "overlay-delete-plain", sidebar: "expanded", hostsView: "list",
+      status: "3 台跳板机 · 12 条隧道",
+      desc: "未被引用的跳板机走普通危险操作确认。<strong>验证：</strong>措辞、按钮层级与引用保护状态是否能清楚区分，不会误删。"
+    },
+    "tunnel-linked": {
+      n: 8, group: "隧道编辑器", title: "隧道编辑器 · 引用跳板机",
+      base: "screen-workspace", overlay: "overlay-tunnel-linked", sidebar: "expanded",
+      status: "3 个项目 · 12 条隧道 · 3 条已连接",
+      desc: "在隧道编辑器里从跳板机库选择已有跳板机。<strong>验证：</strong>下拉的信息量、选中后的摘要，以及「新建 / 编辑 / 改用手工填写」是否都顺手可达。"
+    },
+    "tunnel-manual": {
+      n: 9, group: "隧道编辑器", title: "隧道编辑器 · 手工填写",
+      base: "screen-workspace", overlay: "overlay-tunnel-manual", sidebar: "expanded",
+      status: "3 个项目 · 12 条隧道 · 3 条已连接",
+      desc: "兼容旧配置和一次性场景的手工填写态。<strong>验证：</strong>用户是否清楚这些值只属于当前隧道、不会进入跳板机库，同时仍能感到这是一条正规路径。"
+    },
+    "tunnel-key": {
+      n: 10, group: "隧道编辑器", title: "隧道编辑器 · 私钥覆盖",
+      base: "screen-workspace", overlay: "overlay-tunnel-key", sidebar: "expanded",
+      status: "3 个项目 · 12 条隧道 · 3 条已连接",
+      desc: "高级选项中的两种私钥策略。<strong>验证：</strong>「继承」与「指定其他私钥」的差异，以及“同时用于跳板机和目标机二级登录”是否讲清楚。"
+    },
+    "workspace-badge": {
+      n: 11, group: "工作区与系统", title: "列表中的跳板机标记",
+      base: "screen-workspace", overlay: null, sidebar: "expanded",
+      status: "3 个项目 · 12 条隧道 · 3 条已连接",
+      desc: "列表行里显示隧道引用的跳板机别名。<strong>验证：</strong>弱标记既能被看见，又不会抢走隧道名称、状态和转发信息的注意力。"
+    },
+    "sidebar-collapsed": {
+      n: 12, group: "全局外壳", title: "侧栏折叠态",
+      base: "screen-workspace", overlay: null, sidebar: "collapsed",
+      status: "3 个项目 · 12 条隧道 · 3 条已连接",
+      desc: "侧栏折成约 56px 的图标栏，隧道主区域随之变宽。<strong>验证：</strong>图标是否有 title / aria-label，折叠按钮是否可再次展开，900px 窗口下是否反而更从容。"
+    },
+    "future-nav": {
+      n: 13, group: "全局外壳", title: "未来态 · 凭据占位",
+      base: "screen-workspace", overlay: null, sidebar: "expanded", future: true,
+      status: "3 个项目 · 12 条隧道 · 3 条已连接",
+      desc: "业务分组里出现「凭据」占位项并标注「即将支持」。<strong>验证：</strong>未来新增业务模块只需加一项，外壳不用改；本期不实现凭据管理。"
+    },
+    "settings": {
+      n: 14, group: "工作区与系统", title: "设置页 · 系统配置",
+      base: "screen-settings", overlay: null, sidebar: "hidden",
+      status: "系统设置 · 业务模块在左侧导航",
+      desc: "从顶栏齿轮进入独立设置页，全局业务侧栏隐藏，保留 176px 分区导航与五个系统分区。<strong>验证：</strong>两套左侧导航不会同时出现；跳板机不再出现在设置里。"
+    }
+  };
+
+  var screens = Array.prototype.slice.call(document.querySelectorAll("[data-screen]"));
+  var overlays = Array.prototype.slice.call(document.querySelectorAll(".mock-overlay"));
+  var railItems = Array.prototype.slice.call(document.querySelectorAll(".rail__item"));
+  var sidebarItems = Array.prototype.slice.call(document.querySelectorAll("[data-nav]"));
+  var hostsViews = Array.prototype.slice.call(document.querySelectorAll("[data-hosts-view]"));
+  var settingsNavItems = Array.prototype.slice.call(document.querySelectorAll("[data-section]"));
+  var settingsPanes = Array.prototype.slice.call(document.querySelectorAll("[data-settings-pane]"));
+  var themeButtons = Array.prototype.slice.call(document.querySelectorAll("[data-theme-choice]"));
+  var themeCards = Array.prototype.slice.call(document.querySelectorAll("[data-theme-card]"));
+  var appWindow = document.querySelector(".app-window");
+  var settingsBtn = document.getElementById("settingsBtn");
+  var settingsBack = document.getElementById("settingsBack");
+  var lastBusinessScene = "tunnel-page";
+  var sidebarCollapse = document.getElementById("sidebarCollapse");
+  var sidebarModeBtn = document.getElementById("sidebarModeBtn");
+  var futureModeBtn = document.getElementById("futureModeBtn");
+  var headerAdd = document.getElementById("headerAdd");
+  var headerAddLabel = document.getElementById("headerAddLabel");
+  var statusSummary = document.getElementById("statusSummary");
+  var kicker = document.getElementById("sceneKicker");
+  var titleEl = document.getElementById("sceneTitle");
+  var descEl = document.getElementById("sceneDesc");
+
+  function closePickers() {
+    Array.prototype.forEach.call(document.querySelectorAll(".picker.is-open"), function (p) {
+      p.classList.remove("is-open");
+    });
+  }
+
+  function updateChromeButtons() {
+    var collapsed = appWindow.classList.contains("is-sidebar-collapsed");
+    var future = appWindow.classList.contains("is-future");
+    sidebarModeBtn.textContent = collapsed ? "侧栏折叠" : "侧栏展开";
+    sidebarModeBtn.setAttribute("aria-pressed", collapsed ? "true" : "false");
+    futureModeBtn.textContent = future ? "未来态：开" : "未来态：关";
+    futureModeBtn.setAttribute("aria-pressed", future ? "true" : "false");
+    sidebarCollapse.title = collapsed ? "展开侧栏" : "收起侧栏";
+    sidebarCollapse.setAttribute("aria-label", collapsed ? "展开侧栏" : "收起侧栏");
+  }
+
+  function setSettingsSection(key) {
+    settingsNavItems.forEach(function (item) {
+      if (item.getAttribute("data-section") === key) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    });
+    settingsPanes.forEach(function (pane) {
+      pane.hidden = pane.getAttribute("data-settings-pane") !== key;
+    });
+  }
+
+  function syncHeaderAdd(base) {
+    var isHosts = base === "screen-hosts";
+    headerAddLabel.textContent = isHosts ? "新增跳板机" : "新增隧道";
+    headerAdd.setAttribute("data-goto", isHosts ? "host-new" : "tunnel-linked");
+    headerAdd.setAttribute("aria-label", isHosts ? "新增跳板机" : "新增隧道");
+    headerAdd.title = isHosts ? "新增跳板机" : "新增隧道";
+  }
+
+  function applySceneChrome(def) {
+    appWindow.classList.toggle("is-settings", def.base === "screen-settings");
+    appWindow.classList.toggle("is-sidebar-collapsed", def.sidebar === "collapsed");
+    appWindow.classList.toggle("is-future", !!def.future);
+    updateChromeButtons();
+
+    var navKey = def.base === "screen-workspace" ? "tunnel"
+      : def.base === "screen-hosts" ? "hosts" : null;
+    sidebarItems.forEach(function (item) {
+      if (navKey && item.getAttribute("data-nav") === navKey) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    });
+
+    hostsViews.forEach(function (view) {
+      view.hidden = view.getAttribute("data-hosts-view") !== (def.hostsView || "list");
+    });
+
+    if (def.base === "screen-settings") setSettingsSection("appearance");
+    syncHeaderAdd(def.base);
+    statusSummary.textContent = def.status || "";
+  }
+
+  function showScene(id, syncHash) {
+    var def = scenes[id];
+    if (!def) return;
+    closePickers();
+    if (syncHash !== false) {
+      try { history.replaceState(null, "", "#" + id); } catch (e) { /* file:// fallback */ }
+    }
+
+    screens.forEach(function (screen) {
+      screen.classList.toggle("is-active", screen.getAttribute("data-screen") === def.base);
+    });
+    overlays.forEach(function (overlay) {
+      overlay.classList.toggle("is-open", overlay.id === def.overlay);
+    });
+
+    railItems.forEach(function (item) {
+      if (item.getAttribute("data-scene") === id) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    });
+
+    applySceneChrome(def);
+
+    if (def.base !== "screen-settings") lastBusinessScene = id;
+    settingsBack.setAttribute("data-goto", lastBusinessScene);
+
+    kicker.textContent = "场景 " + String(def.n).padStart(2, "0") + " / 14 · " + def.group;
+    titleEl.textContent = def.title;
+    descEl.innerHTML = def.desc;
+
+    if (settingsBtn) settingsBtn.classList.toggle("icon-btn--active", def.base === "screen-settings");
+
+    var activeScreen = document.querySelector('.screen[data-screen="' + def.base + '"]');
+    if (activeScreen) activeScreen.scrollTop = 0;
+    var openModalBody = document.querySelector(".mock-overlay.is-open .modal-body");
+    if (openModalBody) openModalBody.scrollTop = 0;
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-scene]"), function (button) {
+    button.addEventListener("click", function () { showScene(button.getAttribute("data-scene")); });
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-goto]"), function (button) {
+    button.addEventListener("click", function () { showScene(button.getAttribute("data-goto")); });
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll("button[data-back]"), function (button) {
+    button.addEventListener("click", function () { showScene(button.getAttribute("data-back")); });
+  });
+
+  overlayBackdropClose();
+  function overlayBackdropClose() {
+    overlays.forEach(function (overlay) {
+      overlay.addEventListener("click", function (event) {
+        if (event.target === overlay) showScene(overlay.getAttribute("data-back"));
+      });
+    });
+  }
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape") return;
+    var open = document.querySelector(".mock-overlay.is-open");
+    if (open) {
+      showScene(open.getAttribute("data-back"));
+      return;
+    }
+    if (appWindow.classList.contains("is-settings")) showScene(lastBusinessScene);
+  });
+
+  /* Sidebar chrome controls */
+  sidebarCollapse.addEventListener("click", function () {
+    appWindow.classList.toggle("is-sidebar-collapsed");
+    updateChromeButtons();
+  });
+  sidebarModeBtn.addEventListener("click", function () {
+    appWindow.classList.toggle("is-sidebar-collapsed");
+    updateChromeButtons();
+  });
+  futureModeBtn.addEventListener("click", function () {
+    appWindow.classList.toggle("is-future");
+    updateChromeButtons();
+  });
+
+  /* Settings section nav */
+  settingsNavItems.forEach(function (item) {
+    item.addEventListener("click", function () {
+      setSettingsSection(item.getAttribute("data-section"));
+    });
+  });
+
+  /* Theme switcher (showcase + settings cards) */
+  function applyTheme(choice) {
+    if (choice === "system") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", choice);
+    themeButtons.forEach(function (button) {
+      button.setAttribute("aria-pressed", button.getAttribute("data-theme-choice") === choice ? "true" : "false");
+    });
+    themeCards.forEach(function (card) {
+      card.setAttribute("aria-pressed", card.getAttribute("data-theme-card") === choice ? "true" : "false");
+    });
+  }
+  themeButtons.forEach(function (button) {
+    button.addEventListener("click", function () { applyTheme(button.getAttribute("data-theme-choice")); });
+  });
+  themeCards.forEach(function (card) {
+    card.addEventListener("click", function () { applyTheme(card.getAttribute("data-theme-card")); });
+  });
+
+  /* Jump-host pickers */
+  Array.prototype.forEach.call(document.querySelectorAll(".picker__button"), function (button) {
+    button.addEventListener("click", function (event) {
+      event.stopPropagation();
+      var picker = button.closest(".picker");
+      var wasOpen = picker.classList.contains("is-open");
+      closePickers();
+      if (!wasOpen) picker.classList.add("is-open");
+    });
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll(".picker"), function (picker) {
+    Array.prototype.forEach.call(picker.querySelectorAll(".picker__option"), function (option) {
+      option.addEventListener("click", function () {
+        picker.querySelector(".picker__alias").textContent = option.getAttribute("data-alias");
+        picker.querySelector(".picker__addr").textContent = option.getAttribute("data-addr");
+        Array.prototype.forEach.call(picker.querySelectorAll(".picker__option"), function (item) {
+          item.setAttribute("aria-selected", item === option ? "true" : "false");
+          var check = item.querySelector(".check");
+          if (check) check.hidden = item !== option;
+        });
+        var block = picker.closest(".jump-block");
+        if (block) {
+          var addr = block.querySelector(".sum-addr");
+          var key = block.querySelector(".sum-key");
+          if (addr) addr.textContent = option.getAttribute("data-addr");
+          if (key) key.textContent = option.getAttribute("data-key");
+        }
+        picker.classList.remove("is-open");
+      });
+    });
+  });
+
+  document.addEventListener("click", function (event) {
+    if (!event.target.closest(".picker")) closePickers();
+  });
+
+  /* Editor tabs */
+  Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (tab) {
+    tab.addEventListener("click", function () {
+      var modal = tab.closest(".modal");
+      if (!modal) return;
+      var target = tab.getAttribute("data-tab");
+      Array.prototype.forEach.call(modal.querySelectorAll(".tab"), function (item) {
+        var active = item === tab;
+        item.classList.toggle("is-active", active);
+        item.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      Array.prototype.forEach.call(modal.querySelectorAll(".tab-pane"), function (pane) {
+        pane.hidden = pane.getAttribute("data-pane") !== target;
+      });
+      var body = modal.querySelector(".modal-body");
+      if (body) body.scrollTop = 0;
+    });
+  });
+
+  /* Advanced fold */
+  Array.prototype.forEach.call(document.querySelectorAll("[data-toggle='advanced']"), function (button) {
+    button.addEventListener("click", function () {
+      var target = document.getElementById(button.getAttribute("data-target"));
+      if (!target) return;
+      target.hidden = !target.hidden;
+      var caret = button.querySelector(".adv-caret");
+      if (caret) caret.style.transform = target.hidden ? "" : "rotate(180deg)";
+    });
+  });
+
+  var initialScene = location.hash.replace(/^#/, "");
+  showScene(scenes[initialScene] ? initialScene : "tunnel-page", false);
+  window.addEventListener("hashchange", function () {
+    var id = location.hash.replace(/^#/, "");
+    if (scenes[id]) showScene(id, false);
+  });
+  applyTheme("system");
+})();
+</script>
+</body>
+</html>

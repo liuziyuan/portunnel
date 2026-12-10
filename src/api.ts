@@ -1,10 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getVersion } from "@tauri-apps/api/app";
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import i18n from "./i18n";
-import type { LocalizedMessage, TunnelConfig, TunnelInfo, TunnelState } from "./types";
+import type {
+  JumpHost,
+  JumpHostInput,
+  JumpHostSaveResult,
+  LocalizedMessage,
+  TunnelConfig,
+  TunnelInfo,
+  TunnelJumpLink,
+  TunnelState,
+} from "./types";
 
 // ─── Queries ─────────────────────────────────────────────────────────────────
 
@@ -17,6 +27,12 @@ export const parseCommand = (raw: string): Promise<TunnelConfig> =>
 export const getStartupWarning = (): Promise<LocalizedMessage | null> =>
   invoke("get_startup_warning");
 
+/** Authoritative data directory for the current platform (read-only). */
+export const getDataDir = (): Promise<string> => invoke("get_data_dir");
+
+/** App version from tauri.conf.json, as shown in settings. */
+export const getAppVersion = (): Promise<string> => getVersion();
+
 // ─── CRUD ─────────────────────────────────────────────────────────────────────
 
 export const addTunnel = (
@@ -24,13 +40,33 @@ export const addTunnel = (
   name?: string,
   group?: string | null,
   environment?: string | null,
-): Promise<TunnelConfig> => invoke("add_tunnel", { rawCommand, name, group, environment });
+  labels?: string[],
+  jump?: TunnelJumpLink,
+): Promise<TunnelConfig> =>
+  invoke("add_tunnel", { rawCommand, name, group, environment, labels, jump });
 
 export const updateTunnel = (config: TunnelConfig): Promise<void> =>
   invoke("update_tunnel", { config });
 
 export const deleteTunnel = (id: string): Promise<void> =>
   invoke("delete_tunnel", { id });
+
+// ─── Jump host library ───────────────────────────────────────────────────────
+
+export const listJumpHosts = (): Promise<JumpHost[]> =>
+  invoke("list_jump_hosts");
+
+export const addJumpHost = (
+  input: JumpHostInput,
+): Promise<JumpHostSaveResult> => invoke("add_jump_host", { input });
+
+export const updateJumpHost = (
+  id: string,
+  input: JumpHostInput,
+): Promise<JumpHostSaveResult> => invoke("update_jump_host", { id, input });
+
+export const deleteJumpHost = (id: string): Promise<void> =>
+  invoke("delete_jump_host", { id });
 
 // ─── Connection ───────────────────────────────────────────────────────────────
 
@@ -43,7 +79,21 @@ export const disconnectTunnel = (id: string): Promise<void> =>
 export const reconnectTunnel = (id: string): Promise<void> =>
   invoke("reconnect_tunnel", { id });
 
-export const reconnectAll = (): Promise<void> => invoke("reconnect_all");
+// ─── Window / app lifecycle ───────────────────────────────────────────────────
+
+/** Hide the window and drop the app-bar icon; tunnels keep running. */
+export const enterLightweightMode = (): Promise<void> =>
+  invoke("set_lightweight_mode", { enabled: true });
+
+/** Restore the app-bar icon and reveal the window. */
+export const leaveLightweightMode = (): Promise<void> =>
+  invoke("set_lightweight_mode", { enabled: false });
+
+/** Hide the window into the tray, keeping the app-bar icon. */
+export const minimizeToTray = (): Promise<void> => invoke("minimize_to_tray");
+
+/** Exit the app; this is the only frontend-driven quit path. */
+export const quitApp = (): Promise<void> => invoke("quit_app");
 
 // ─── Password ─────────────────────────────────────────────────────────────────
 
@@ -66,6 +116,34 @@ export interface PublicKeyInfo {
 export const listPublicKeys = (): Promise<PublicKeyInfo[]> =>
   invoke("list_public_keys");
 
+export interface PrivateKeyInfo {
+  path: string;
+  name: string;
+}
+
+export interface PrivateKeyList {
+  ssh_dir: string;
+  keys: PrivateKeyInfo[];
+}
+
+/** Candidate private keys under ~/.ssh (names only, never contents). */
+export const listPrivateKeys = (): Promise<PrivateKeyList> =>
+  invoke("list_private_keys");
+
+/** Native open dialog for a private key file; defaults to the given folder. */
+export const pickPrivateKeyPath = (
+  defaultDir?: string | null,
+): Promise<string | null> =>
+  open({
+    multiple: false,
+    directory: false,
+    defaultPath: defaultDir || undefined,
+  });
+
+/** Whether a configured identity path exists (`~/` expansion on the Rust side). */
+export const identityPathExists = (path: string): Promise<boolean> =>
+  invoke("identity_path_exists", { path });
+
 export const deleteSavedPassword = (id: string): Promise<void> =>
   invoke("delete_saved_password", { id });
 
@@ -76,9 +154,16 @@ export interface ImportSummary {
   skipped: number;
   skipped_names: string[];
   warnings: LocalizedMessage[];
+  jump_hosts_imported: number;
+  jump_hosts_skipped: number;
 }
 
-export const exportTunnels = (path: string): Promise<number> =>
+export interface ExportSummary {
+  tunnels: number;
+  jump_hosts: number;
+}
+
+export const exportTunnels = (path: string): Promise<ExportSummary> =>
   invoke("export_tunnels", { path });
 
 export const importTunnels = (path: string): Promise<ImportSummary> =>

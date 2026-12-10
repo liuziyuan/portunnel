@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- portunnel mole logo - tray version (16-32px, minimal silhouette + pink nose anchor) -->
+  <!-- v2: no ears, tiny eyes, front teeth sticking out below the chin -->
+  <ellipse cx="32" cy="37" rx="23" ry="20.5" fill="#AEB9C6"/>
+  <circle cx="24.5" cy="33" r="2.6" fill="#2C3642"/>
+  <circle cx="39.5" cy="33" r="2.6" fill="#2C3642"/>
+  <ellipse cx="32" cy="43.5" rx="8" ry="6" fill="#F08FA4"/>
+  <rect x="27.5" y="52" width="4.5" height="8" rx="1.5" fill="#FFFFFF"/>
+  <rect x="32" y="52" width="4.5" height="8" rx="1.5" fill="#FFFFFF"/>
+</svg>
