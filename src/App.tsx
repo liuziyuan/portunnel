@@ -568,6 +568,8 @@ export default function App() {
               if (!info) return null;
               return (
                 <RowMenu
+                  key={overlay.tunnelId}
+                  tunnelId={overlay.tunnelId}
                   tunnelName={info.config.name}
                   onReconnect={() => handleReconnect(info.config.id)}
                   onEdit={() => {

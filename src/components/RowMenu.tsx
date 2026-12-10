@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 interface Props {
+  /** Identity of the tunnel this menu belongs to; a change resets confirm. */
+  tunnelId: string;
   tunnelName: string;
   onReconnect: () => void;
   onEdit: () => void;
@@ -15,6 +17,7 @@ interface Props {
  * two-step delete. Positioned by FloatingLayer; one overlay at a time in App.
  */
 export default function RowMenu({
+  tunnelId,
   tunnelName,
   onReconnect,
   onEdit,
@@ -23,6 +26,12 @@ export default function RowMenu({
 }: Props) {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
+
+  // Second safety net beside App's key={tunnelId}: switching menus must never
+  // carry a pending "confirm delete" into another tunnel (M1).
+  useEffect(() => {
+    setConfirming(false);
+  }, [tunnelId]);
 
   return (
     <div className="row-menu" role="menu" aria-label={tunnelName}>
