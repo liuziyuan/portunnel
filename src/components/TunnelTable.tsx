@@ -75,6 +75,9 @@ export default function TunnelTable({
     const targets = summarizeForwards(config.forwards, 2, (f) => describeTarget(f, t));
     const active = isActive(info);
     const via = aliasFor(config, jumpHostById);
+    const hopText = hops
+      .map((h) => `${h.user}@${h.host}${h.port !== 22 ? `:${h.port}` : ""}`)
+      .join(" → ");
 
     return (
       <tr
@@ -149,7 +152,7 @@ export default function TunnelTable({
           ) : (
             <div className="cell-lines">
               {targets.shown.map((line, i) => (
-                <div key={i} className="cell-line">
+                <div key={i} className="cell-line" title={line}>
                   {line}
                 </div>
               ))}
@@ -165,7 +168,7 @@ export default function TunnelTable({
           {hops.length === 0 ? (
             <span className="cell-muted">—</span>
           ) : (
-            <div className="cell-jump">
+            <div className="cell-jump" title={hopText}>
               {hops.map((h, i) => (
                 <span key={i}>
                   {i > 0 ? " → " : ""}

@@ -695,7 +695,7 @@
 }
 
 .col-state {
-  width: 34px;
+  width: 56px;
 }
 
 .col-labels {
@@ -759,10 +759,13 @@
   gap: 1px;
 }
 
+/* Target/port lines stay on one row; the full text lives in the title. */
 .cell-line {
   font-size: 12px;
   color: var(--fg-2);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cell-line--accent {
@@ -784,7 +787,9 @@
 .cell-jump {
   font-size: 12px;
   color: var(--fg-2);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .col-actions {
