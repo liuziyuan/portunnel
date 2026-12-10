@@ -14,6 +14,54 @@
   "footer": {
     "pubkeyHint": "🔑 连接时若使用用户名密码，可勾选「连接后上传公钥」，下次自动免密连接。"
   },
+  "empty": {
+    "pubkeyHint": "🔑 连接时若使用用户名密码，可勾选「连接后上传公钥」，下次自动免密连接。"
+  },
+  "toolbar": {
+    "labelFilter": "标签筛选",
+    "viewCards": "卡片视图",
+    "viewList": "列表视图"
+  },
+  "group": {
+    "summary": "{{connected}}/{{total}} 已连接",
+    "failedCount": "{{count}} 失败",
+    "connectingCount": "{{count}} 连接中",
+    "batchConnect": "全部连接",
+    "batchDisconnect": "全部断开",
+    "healthTooltip": "状态：{{summary}}",
+    "collapse": "收起分组",
+    "expand": "展开分组",
+    "filtering": "筛选中"
+  },
+  "labels": {
+    "filterTitle": "按标签筛选",
+    "clear": "清除",
+    "selectedCount": "已选 {{count}} 个",
+    "matchAll": "同时包含",
+    "matchAny": "任一",
+    "matchAllHint": "必须同时包含所有已选标签",
+    "matchAnyHint": "包含任意一个已选标签即可",
+    "selectedBar": "已选标签",
+    "usage": "{{count}} 个",
+    "remove": "移除标签 {{label}}",
+    "moreTooltip": "更多标签：{{labels}}",
+    "empty": "暂无标签"
+  },
+  "result": {
+    "count": "{{count}} 条结果",
+    "connectAll": "全部连接",
+    "disconnectAll": "全部断开"
+  },
+  "card": {
+    "more": "更多操作",
+    "connect": "连接",
+    "disconnect": "断开",
+    "reconnect": "重连",
+    "edit": "编辑",
+    "delete": "删除",
+    "confirmDelete": "确认删除",
+    "cancel": "取消"
+  },
   "common": {
     "cancel": "取消",
     "save": "保存",
@@ -183,7 +231,8 @@
     "importFailed": "导入失败：{{detail}}",
     "saveGroupOrderFailed": "保存分组顺序失败：{{detail}}",
     "saveCollapsedFailed": "保存分组折叠状态失败：{{detail}}",
-    "cancelConnectFailed": "取消连接失败：{{detail}}"
+    "cancelConnectFailed": "取消连接失败：{{detail}}",
+    "bulkFailed": "批量操作部分失败：{{failed}}/{{total}} 条失败（{{detail}}）"
   },
   "dialog": {
     "tunnelFilter": "SSH 隧道配置"

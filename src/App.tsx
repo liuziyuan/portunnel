@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   listTunnels, connectTunnel, disconnectTunnel, reconnectTunnel,
@@ -12,13 +12,32 @@ import type { PasswordRequiredPayload, NoticePayload } from "./api";
 import type { TunnelInfo } from "./types";
 import i18n, { applyLanguage, renderMsg, savedLanguageChoice, toMessage } from "./i18n";
 import { useUpdater } from "./updater";
-import TunnelList from "./components/TunnelList";
+import Toolbar from "./components/Toolbar";
+import TunnelWorkspace from "./components/TunnelWorkspace";
+import FloatingLayer from "./components/FloatingLayer";
+import LabelFilterPopover from "./components/LabelFilterPopover";
+import RowMenu from "./components/RowMenu";
+import SelectedLabelsBar from "./components/SelectedLabelsBar";
 import TunnelEditor from "./components/TunnelEditor";
 import PasswordModal from "./components/PasswordModal";
 import SettingsModal from "./components/SettingsModal";
 import UpdateBar from "./components/UpdateBar";
 import logoMark from "./assets/logo.png";
-import { applyTheme, readTheme, type ThemeChoice } from "./lib/prefs";
+import {
+  applyTheme,
+  readTheme,
+  readView,
+  writeView,
+  type ThemeChoice,
+  type ViewChoice,
+} from "./lib/prefs";
+import {
+  buildGroups,
+  countLabelUsage,
+  type LabelMatchMode,
+  type StateBucket,
+  type TunnelFilter,
+} from "./lib/filtering";
 
 // ─── Banner (toast) feedback ───────────────────────────────────────────────────
 // error / warn banners are persistent — the user must click ✕ to dismiss them.
@@ -31,6 +50,10 @@ interface Banner {
   message: string;
 }
 export type Notify = (level: BannerLevel, message: string) => void;
+
+type OverlayState =
+  | { type: "labels"; anchor: DOMRect }
+  | { type: "rowMenu"; tunnelId: string; anchor: DOMRect };
 
 const AUTO_DISMISS_MS = 6000;
 
@@ -45,6 +68,14 @@ export default function App() {
   const [groupOrder, setGroupOrder] = useState<string[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
   const [theme] = useState<ThemeChoice>(readTheme);
+  const [view, setViewState] = useState<ViewChoice>(readView);
+  const [query, setQuery] = useState("");
+  const [stateFilter, setStateFilter] = useState<StateBucket>("all");
+  const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
+  const [matchMode, setMatchMode] = useState<LabelMatchMode>("and");
+  const [overlay, setOverlay] = useState<OverlayState | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const labelBtnRef = useRef<HTMLButtonElement>(null);
   const bannerIdRef = useRef(0);
 
   // Theme is applied after mount as an idempotent complement to the inline
@@ -125,6 +156,7 @@ export default function App() {
     });
 
     const unPw = onPasswordRequired((payload) => {
+      setOverlay(null);
       setPendingPassword(payload);
     });
 
@@ -148,6 +180,7 @@ export default function App() {
   const handleReconnectAll = wrap(reconnectAll);
 
   const handleDelete = async (id: string) => {
+    setOverlay(null);
     try { await deleteTunnel(id); await reload(); }
     catch (e) { notify("error", i18n.t("banner.deleteFailed", { detail: renderMsg(toMessage(e)) })); }
   };
@@ -216,6 +249,93 @@ export default function App() {
     );
   };
 
+  // ─── View / filter / overlay state (R3/R6/R7) ────────────────────────────
+  const closeOverlay = useCallback(() => setOverlay(null), []);
+
+  const handleViewChange = (next: ViewChoice) => {
+    setViewState(next);
+    writeView(next);
+    setOverlay(null);
+  };
+
+  const filtering =
+    query.trim() !== "" || stateFilter !== "all" || selectedLabels.length > 0;
+  const filter = useMemo<TunnelFilter>(
+    () => ({
+      query,
+      state: stateFilter,
+      labels: selectedLabels,
+      matchMode,
+    }),
+    [query, stateFilter, selectedLabels, matchMode],
+  );
+  const labelUsages = useMemo(() => countLabelUsage(tunnels), [tunnels]);
+  const selectedLabelItems = selectedLabels.map((key) => ({
+    key,
+    label: labelUsages.get(key)?.label ?? key,
+  }));
+
+  const allGroupKeys = useMemo(
+    () => buildGroups(tunnels, groupOrder).map((g) => g.key),
+    [tunnels, groupOrder],
+  );
+  const collapsedSet = useMemo(() => new Set(collapsedGroups), [collapsedGroups]);
+  const anyExpanded = allGroupKeys.some((key) => !collapsedSet.has(key));
+
+  const expandAll = () =>
+    handleCollapsedChange(
+      Array.from(new Set(collapsedGroups.filter((k) => !allGroupKeys.includes(k)))),
+    );
+  const collapseAll = () =>
+    handleCollapsedChange(Array.from(new Set([...collapsedGroups, ...allGroupKeys])));
+
+  const handleToggleLabels = (anchor: DOMRect) =>
+    setOverlay((prev) =>
+      prev?.type === "labels" ? null : { type: "labels", anchor },
+    );
+  const handleOpenRowMenu = (id: string, anchor: DOMRect) =>
+    setOverlay((prev) =>
+      prev?.type === "rowMenu" && prev.tunnelId === id
+        ? null
+        : { type: "rowMenu", tunnelId: id, anchor },
+    );
+  const toggleSelectedLabel = (key: string) =>
+    setSelectedLabels((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+    );
+
+  // Result-bar / group-header bulk actions (R4.5/R7.4): run every call, then
+  // report one aggregated banner when some failed.
+  const handleBulk = async (
+    action: "connect" | "disconnect",
+    ids: string[],
+  ): Promise<void> => {
+    if (ids.length === 0) return;
+    const results = await Promise.allSettled(
+      ids.map((id) => (action === "connect" ? connectTunnel(id) : disconnectTunnel(id))),
+    );
+    const failures = results.filter(
+      (r): r is PromiseRejectedResult => r.status === "rejected",
+    );
+    if (failures.length > 0) {
+      notify("error", i18n.t("banner.bulkFailed", {
+        failed: failures.length,
+        total: ids.length,
+        detail: renderMsg(toMessage(failures[0].reason)),
+      }));
+    }
+  };
+
+  const openAdd = () => {
+    setOverlay(null);
+    setEditTarget(null);
+    setShowEditor(true);
+  };
+  const openSettings = () => {
+    setOverlay(null);
+    setShowSettings(true);
+  };
+
   // User clicked ✕ / Cancel on the password prompt: give up on this login
   // attempt entirely (disconnect the tunnel) rather than merely hiding the
   // modal — otherwise the backend keeps waiting on the prompt (up to 5 min)
@@ -229,6 +349,24 @@ export default function App() {
       notify("error", i18n.t("banner.cancelConnectFailed", { detail: renderMsg(toMessage(e)) }))
     );
   };
+
+  // Esc priority (R6.7/R8.9): overlay → editor → password prompt. The password
+  // path uses the cancel handler so the backend attempt is actually aborted.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (overlay) {
+        setOverlay(null);
+      } else if (showEditor) {
+        setShowEditor(false);
+        setEditTarget(null);
+      } else if (pendingPassword) {
+        handlePasswordCancel();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [overlay, showEditor, pendingPassword, handlePasswordCancel]);
 
   return (
     <div style={{
@@ -275,10 +413,10 @@ export default function App() {
           <button onClick={handleReconnectAll} style={btnSecondary}>
             {t("header.reconnectAll")}
           </button>
-          <button onClick={() => setShowSettings(true)} style={btnSecondary}>
+          <button onClick={openSettings} style={btnSecondary}>
             ⚙ {t("header.settings")}
           </button>
-          <button onClick={() => { setEditTarget(null); setShowEditor(true); }} style={btnPrimary}>
+          <button onClick={openAdd} style={btnPrimary}>
             {t("header.add")}
           </button>
         </div>
@@ -299,22 +437,56 @@ export default function App() {
           progress={updater.progress}
           onInstall={updater.install}
           onPostpone={updater.postpone}
-          onOpenInstallGuide={() => setShowSettings(true)}
+          onOpenInstallGuide={openSettings}
         />
       )}
 
-      <main style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "24px" }}>
-        <TunnelList
+      <Toolbar
+        tunnels={tunnels}
+        query={query}
+        onQueryChange={setQuery}
+        stateFilter={stateFilter}
+        onStateFilterChange={setStateFilter}
+        selectedLabelCount={selectedLabels.length}
+        labelsOpen={overlay?.type === "labels"}
+        onToggleLabels={handleToggleLabels}
+        filtering={filtering}
+        anyExpanded={anyExpanded}
+        onExpandAll={expandAll}
+        onCollapseAll={collapseAll}
+        view={view}
+        onViewChange={handleViewChange}
+        searchRef={searchRef}
+        labelBtnRef={labelBtnRef}
+      />
+
+      {selectedLabels.length > 0 && (
+        <SelectedLabelsBar
+          labels={selectedLabelItems}
+          matchMode={matchMode}
+          onRemove={toggleSelectedLabel}
+          onToggleMode={() =>
+            setMatchMode((m) => (m === "and" ? "any" : "and"))
+          }
+          onClear={() => setSelectedLabels([])}
+        />
+      )}
+
+      <main className="app-main">
+        <TunnelWorkspace
           tunnels={tunnels}
           groupOrder={groupOrder}
           onGroupOrderChange={handleGroupOrderChange}
           collapsedGroups={collapsedGroups}
           onCollapsedChange={handleCollapsedChange}
+          filter={filter}
+          view={view}
+          menuTunnelId={overlay?.type === "rowMenu" ? overlay.tunnelId : null}
           onConnect={handleConnect}
           onDisconnect={handleDisconnect}
-          onReconnect={handleReconnect}
-          onEdit={(info) => { setEditTarget(info); setShowEditor(true); }}
-          onDelete={handleDelete}
+          onOpenRowMenu={handleOpenRowMenu}
+          onBulk={handleBulk}
+          onAdd={openAdd}
         />
 
         <footer style={{
@@ -324,6 +496,38 @@ export default function App() {
           {t("footer.pubkeyHint")}
         </footer>
       </main>
+
+      {overlay && (
+        <FloatingLayer anchor={overlay.anchor} onClose={closeOverlay}>
+          {overlay.type === "labels" ? (
+            <LabelFilterPopover
+              usages={Array.from(labelUsages.values())}
+              selected={selectedLabels}
+              matchMode={matchMode}
+              onToggle={toggleSelectedLabel}
+              onClear={() => setSelectedLabels([])}
+              onMatchMode={setMatchMode}
+            />
+          ) : (
+            (() => {
+              const info = tunnels.find((t) => t.config.id === overlay.tunnelId);
+              if (!info) return null;
+              return (
+                <RowMenu
+                  tunnelName={info.config.name}
+                  onReconnect={() => handleReconnect(info.config.id)}
+                  onEdit={() => {
+                    setEditTarget(info);
+                    setShowEditor(true);
+                  }}
+                  onDelete={() => handleDelete(info.config.id)}
+                  onClose={closeOverlay}
+                />
+              );
+            })()
+          )}
+        </FloatingLayer>
+      )}
 
       {showEditor && (
         <TunnelEditor
