@@ -7,12 +7,58 @@
   "header": {
     "export": "⬇ Export",
     "import": "⬆ Import",
-    "reconnectAll": "🔄 Reconnect all",
+    "reconnectAll": "Reconnect all",
     "add": "+ Add tunnel",
-    "settings": "Settings"
+    "settings": "Settings",
+    "more": "More"
   },
-  "footer": {
+  "empty": {
     "pubkeyHint": "🔑 When connecting with a username and password, check \"Upload public key after connect\" to go passwordless next time."
+  },
+  "toolbar": {
+    "labelFilter": "Filter by label",
+    "viewCards": "Card view",
+    "viewList": "List view"
+  },
+  "group": {
+    "summary": "{{connected}}/{{total}} connected",
+    "failedCount": "{{count}} failed",
+    "connectingCount": "{{count}} connecting",
+    "batchConnect": "Connect all",
+    "batchDisconnect": "Disconnect all",
+    "healthTooltip": "Status: {{summary}}",
+    "collapse": "Collapse group",
+    "expand": "Expand group",
+    "filtering": "Filtering"
+  },
+  "labels": {
+    "filterTitle": "Filter by label",
+    "clear": "Clear",
+    "selectedCount": "{{count}} selected",
+    "matchAll": "All",
+    "matchAny": "Any",
+    "matchAllHint": "Must include every selected label",
+    "matchAnyHint": "Include any selected label",
+    "selectedBar": "Selected labels",
+    "usage": "{{count}} tunnels",
+    "remove": "Remove label {{label}}",
+    "moreTooltip": "More labels: {{labels}}",
+    "empty": "No labels yet"
+  },
+  "result": {
+    "count": "{{count}} results",
+    "connectAll": "Connect all",
+    "disconnectAll": "Disconnect all"
+  },
+  "card": {
+    "more": "More actions",
+    "connect": "Connect",
+    "disconnect": "Disconnect",
+    "reconnect": "Reconnect",
+    "edit": "Edit",
+    "delete": "Delete",
+    "confirmDelete": "Delete?",
+    "cancel": "Cancel"
   },
   "common": {
     "cancel": "Cancel",
@@ -34,6 +80,7 @@
     "project": "Project",
     "environment": "Env",
     "name": "Name",
+    "labels": "Labels",
     "listenPort": "Listen port",
     "target": "Target",
     "jump": "Jump host",
@@ -52,7 +99,7 @@
   "list": {
     "empty": "No tunnels yet. Click \"Add tunnel\" and paste an ssh command to start.",
     "noMatch": "No matching tunnels",
-    "searchPlaceholder": "Search name / project / environment / host / port…",
+    "searchPlaceholder": "Search name / project / environment / label / host / port…",
     "collapseAll": "Collapse all",
     "expandAll": "Expand all",
     "collapseAllTitle": "Collapse all groups",
@@ -126,6 +173,14 @@
     "groupPlaceholder": "Pick or type a new group name",
     "envLabel": "Environment (optional)",
     "envPlaceholder": "Pick an existing environment or type a new one (normalized to uppercase on save)",
+    "labelsLabel": "Labels (optional)",
+    "labelsPlaceholder": "Type and press Enter or comma to add",
+    "labelsHint": "Up to 8 labels, 24 characters each; duplicates (case-insensitive) are merged",
+    "labelsLimit": "You already have 8 labels",
+    "labelsDuplicate": "Label \"{{label}}\" already exists",
+    "labelsTruncated": "Label exceeded 24 characters and was truncated",
+    "labelsSuggestions": "Existing labels: ",
+    "labelsRemove": "Remove label {{label}}",
     "validate": {
       "usernameRequired": "Username must not be empty",
       "usernameNoSpaces": "Username must not contain spaces",
@@ -174,7 +229,10 @@
     "importFailed": "Import failed: {{detail}}",
     "saveGroupOrderFailed": "Failed to save the group order: {{detail}}",
     "saveCollapsedFailed": "Failed to save collapsed groups: {{detail}}",
-    "cancelConnectFailed": "Failed to cancel the connection: {{detail}}"
+    "cancelConnectFailed": "Failed to cancel the connection: {{detail}}",
+    "bulkFailed": "Bulk action partially failed: {{failed}}/{{total}} failed ({{detail}})",
+    "versionFailed": "Failed to read the app version",
+    "dataDirFailed": "Failed to read the data directory"
   },
   "dialog": {
     "tunnelFilter": "SSH tunnel config"
@@ -190,7 +248,43 @@
     "auto": "Follow system",
     "zh": "简体中文",
     "en": "English",
-    "checkUpdate": "Check for updates"
+    "checkUpdate": "Check for updates",
+    "back": "Back",
+    "navAppearance": "Appearance",
+    "navList": "List",
+    "navLanguage": "Language & region",
+    "navUpdate": "Updates",
+    "navAdvanced": "Advanced",
+    "themeTitle": "Theme",
+    "themeSystem": "Follow system",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "themeSystemDesc": "Switch with the system appearance",
+    "themeLightDesc": "Always use the light palette",
+    "themeDarkDesc": "Always use the dark palette",
+    "defaultViewTitle": "Default view",
+    "viewCards": "Cards",
+    "viewList": "Rows",
+    "viewCardsDesc": "Card grid with compact information",
+    "viewListDesc": "Table rows for side-by-side comparison",
+    "currentVersion": "Current version",
+    "dataDir": "Data directory",
+    "copyPath": "Copy path",
+    "copied": "Path copied",
+    "copyFailed": "Copy failed; the text is selected, please copy manually",
+    "reset": "Reset settings",
+    "resetConfirm": "Click again to confirm",
+    "resetDone": "Settings reset to defaults",
+    "resetHint": "Only theme, default view and language are reset; tunnels, labels and passwords are untouched.",
+    "pubkeyTitle": "Public key upload",
+    "pubkeyHint": "After connecting you can check \"Upload public key after connect\" to install this machine's key on the jump or target host for passwordless logins.",
+    "installGuide": "Install bypass guide",
+    "languageHint": "Language changes apply immediately and also update the tray menu and window title."
+  },
+  "status": {
+    "summary": "{{projects}} projects · {{tunnels}} tunnels · {{connected}} connected",
+    "searchShortcut": "{{mod}}F Search",
+    "settingsShortcut": "{{mod}}, Settings"
   },
   "update": {
     "newVersion": "New version v{{version}} available",

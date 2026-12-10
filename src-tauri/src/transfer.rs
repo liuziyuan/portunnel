@@ -188,6 +188,7 @@ mod tests {
             auto_reconnect: true,
             group: None,
             environment: None,
+            labels: Vec::new(),
         }
     }
 
@@ -199,8 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn split_new_passes_when_no_conflict() {
-        let existing = vec![config("a", "alpha")];
+    fn split_new_passes_when_no_conflict() {        let existing = vec![config("a", "alpha")];
         let incoming = vec![exported("b", "beta")];
         let (to_import, skipped) = split_new(&existing, &incoming);
         assert_eq!(to_import.len(), 1);
@@ -343,5 +343,53 @@ mod tests {
         assert_eq!(passwords.len(), 2);
         assert_eq!(passwords[0], "first");
         assert_eq!(passwords[1], "second");
+    }
+
+    // ─── labels in exports (R5.4) ────────────────────────────────────────────
+
+    #[test]
+    fn legacy_export_without_labels_imports_empty() {
+        let json = r#"{
+            "format": "sshmgmt-tunnels",
+            "version": 1,
+            "exported_at": 0,
+            "tunnels": [
+                { "config": {
+                    "id": "a", "name": "alpha", "raw_command": "ssh",
+                    "jump_user": "u", "jump_host": "h", "jump_port": 22,
+                    "forwards": [], "bind_all": false,
+                    "identity_file": null, "auto_reconnect": false
+                } }
+            ]
+        }"#;
+        let file: ExportFile = serde_json::from_str(json).unwrap();
+        assert!(file.tunnels[0].config.labels.is_empty());
+    }
+
+    #[test]
+    fn export_roundtrips_labels() {
+        let mut cfg = config("a", "alpha");
+        cfg.labels = vec!["Dev".into(), "prod".into()];
+        let file = ExportFile {
+            format: EXPORT_FORMAT.to_string(),
+            version: EXPORT_VERSION,
+            exported_at: 0,
+            tunnels: vec![ExportedTunnel {
+                config: cfg,
+                secret: TunnelSecret::default(),
+            }],
+            group_order: None,
+        };
+        let back: ExportFile =
+            serde_json::from_str(&serde_json::to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            back.tunnels[0].config.labels,
+            vec!["Dev".to_string(), "prod".to_string()]
+        );
+    }
+
+    #[test]
+    fn export_version_remains_1() {
+        assert_eq!(EXPORT_VERSION, 1);
     }
 }

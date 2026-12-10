@@ -7,12 +7,58 @@
   "header": {
     "export": "⬇ 导出",
     "import": "⬆ 导入",
-    "reconnectAll": "🔄 全部重连",
+    "reconnectAll": "全部重连",
     "add": "+ 新增隧道",
-    "settings": "设置"
+    "settings": "设置",
+    "more": "更多"
   },
-  "footer": {
+  "empty": {
     "pubkeyHint": "🔑 连接时若使用用户名密码，可勾选「连接后上传公钥」，下次自动免密连接。"
+  },
+  "toolbar": {
+    "labelFilter": "标签筛选",
+    "viewCards": "卡片视图",
+    "viewList": "列表视图"
+  },
+  "group": {
+    "summary": "{{connected}}/{{total}} 已连接",
+    "failedCount": "{{count}} 失败",
+    "connectingCount": "{{count}} 连接中",
+    "batchConnect": "全部连接",
+    "batchDisconnect": "全部断开",
+    "healthTooltip": "状态：{{summary}}",
+    "collapse": "收起分组",
+    "expand": "展开分组",
+    "filtering": "筛选中"
+  },
+  "labels": {
+    "filterTitle": "按标签筛选",
+    "clear": "清除",
+    "selectedCount": "已选 {{count}} 个",
+    "matchAll": "同时包含",
+    "matchAny": "任一",
+    "matchAllHint": "必须同时包含所有已选标签",
+    "matchAnyHint": "包含任意一个已选标签即可",
+    "selectedBar": "已选标签",
+    "usage": "{{count}} 个",
+    "remove": "移除标签 {{label}}",
+    "moreTooltip": "更多标签：{{labels}}",
+    "empty": "暂无标签"
+  },
+  "result": {
+    "count": "{{count}} 条结果",
+    "connectAll": "全部连接",
+    "disconnectAll": "全部断开"
+  },
+  "card": {
+    "more": "更多操作",
+    "connect": "连接",
+    "disconnect": "断开",
+    "reconnect": "重连",
+    "edit": "编辑",
+    "delete": "删除",
+    "confirmDelete": "确认删除",
+    "cancel": "取消"
   },
   "common": {
     "cancel": "取消",
@@ -34,6 +80,7 @@
     "project": "项目",
     "environment": "环境",
     "name": "名称",
+    "labels": "标签",
     "listenPort": "监听端口",
     "target": "目标",
     "jump": "跳板机",
@@ -52,7 +99,7 @@
   "list": {
     "empty": "暂无隧道。点击「新增隧道」粘贴 ssh 命令开始。",
     "noMatch": "没有匹配的隧道",
-    "searchPlaceholder": "搜索名称 / 项目 / 环境 / 主机 / 端口…",
+    "searchPlaceholder": "搜索名称 / 项目 / 环境 / 标签 / 主机 / 端口…",
     "collapseAll": "收起全部",
     "expandAll": "展开全部",
     "collapseAllTitle": "收起所有分组",
@@ -126,6 +173,14 @@
     "groupPlaceholder": "选择或输入新组名",
     "envLabel": "环境（选填）",
     "envPlaceholder": "选择已有环境，或输入新环境（保存时统一大写）",
+    "labelsLabel": "标签（选填）",
+    "labelsPlaceholder": "输入后回车或逗号添加",
+    "labelsHint": "最多 8 个，单个最多 24 个字符；同名标签（不区分大小写）自动合并",
+    "labelsLimit": "已达到 8 个标签上限",
+    "labelsDuplicate": "标签「{{label}}」已存在",
+    "labelsTruncated": "标签超过 24 个字符，已截断",
+    "labelsSuggestions": "现有标签：",
+    "labelsRemove": "移除标签 {{label}}",
     "validate": {
       "usernameRequired": "用户名不能为空",
       "usernameNoSpaces": "用户名不能包含空格",
@@ -174,7 +229,10 @@
     "importFailed": "导入失败：{{detail}}",
     "saveGroupOrderFailed": "保存分组顺序失败：{{detail}}",
     "saveCollapsedFailed": "保存分组折叠状态失败：{{detail}}",
-    "cancelConnectFailed": "取消连接失败：{{detail}}"
+    "cancelConnectFailed": "取消连接失败：{{detail}}",
+    "bulkFailed": "批量操作部分失败：{{failed}}/{{total}} 条失败（{{detail}}）",
+    "versionFailed": "读取应用版本号失败",
+    "dataDirFailed": "读取数据目录失败"
   },
   "dialog": {
     "tunnelFilter": "SSH 隧道配置"
@@ -190,7 +248,43 @@
     "auto": "跟随系统",
     "zh": "简体中文",
     "en": "English",
-    "checkUpdate": "检查更新"
+    "checkUpdate": "检查更新",
+    "back": "返回",
+    "navAppearance": "外观",
+    "navList": "列表",
+    "navLanguage": "语言与区域",
+    "navUpdate": "更新",
+    "navAdvanced": "高级",
+    "themeTitle": "主题",
+    "themeSystem": "跟随系统",
+    "themeLight": "明亮",
+    "themeDark": "暗黑",
+    "themeSystemDesc": "随系统外观自动切换",
+    "themeLightDesc": "始终使用明亮配色",
+    "themeDarkDesc": "始终使用暗黑配色",
+    "defaultViewTitle": "默认视图",
+    "viewCards": "卡片",
+    "viewList": "行列列表",
+    "viewCardsDesc": "卡片网格，信息更紧凑",
+    "viewListDesc": "表格行，适合逐行比对",
+    "currentVersion": "当前版本",
+    "dataDir": "数据目录",
+    "copyPath": "复制路径",
+    "copied": "路径已复制",
+    "copyFailed": "复制失败，已选中文本，请手动复制",
+    "reset": "恢复默认设置",
+    "resetConfirm": "再次点击确认恢复",
+    "resetDone": "已恢复默认设置",
+    "resetHint": "仅重置主题、默认视图与语言；不会修改隧道、标签和密码。",
+    "pubkeyTitle": "公钥上传",
+    "pubkeyHint": "连接时可勾选「连接后上传公钥」，把本机公钥安装到跳板机或目标机，下次自动免密连接。",
+    "installGuide": "安装放行指引",
+    "languageHint": "切换语言会立即生效，并同步更新托盘菜单与窗口标题。"
+  },
+  "status": {
+    "summary": "{{projects}} 个项目 · {{tunnels}} 条隧道 · {{connected}} 条已连接",
+    "searchShortcut": "{{mod}}F 搜索",
+    "settingsShortcut": "{{mod}}, 设置"
   },
   "update": {
     "newVersion": "发现新版本 v{{version}}",
