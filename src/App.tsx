@@ -63,6 +63,7 @@ import {
   type TunnelFilter,
 } from "./lib/filtering";
 import { countJumpHostUsage, jumpHostById } from "./lib/jumpHosts";
+import { canExport } from "./lib/exportImport";
 
 // ─── Banner (toast) feedback ───────────────────────────────────────────────────
 // error / warn banners are persistent — the user must click ✕ to dismiss them.
@@ -238,15 +239,19 @@ export default function App() {
   // The export file embeds keychain passwords in PLAINTEXT — remind the user
   // to treat it like a password in the success banner.
   const handleExport = async () => {
-    if (tunnels.length === 0) {
-      notify("warn", i18n.t("banner.noTunnelsToExport"));
+    if (!canExport(tunnels.length, jumpHosts.length)) {
+      notify("warn", i18n.t("banner.noExportableItems"));
       return;
     }
     try {
       const path = await pickExportPath();
       if (!path) return; // user cancelled the dialog
-      const n = await exportTunnels(path);
-      notify("success", i18n.t("banner.exportSuccess", { count: n, path }));
+      const summary = await exportTunnels(path);
+      notify("success", i18n.t("banner.exportSuccess", {
+        count: summary.tunnels,
+        jumpHosts: summary.jump_hosts,
+        path,
+      }));
     } catch (e) {
       notify("error", i18n.t("banner.exportFailed", { detail: renderMsg(toMessage(e)) }));
     }
@@ -270,11 +275,15 @@ export default function App() {
         // to stay readable while the user checks it against the tunnel list.
         notify("warn", i18n.t("banner.importSkipped", {
           imported: s.imported,
+          jumpHosts: s.jump_hosts_imported,
           skipped: s.skipped,
           names: s.skipped_names.join(i18n.t("common.nameSeparator")),
         }));
       } else {
-        notify("success", i18n.t("banner.importSuccess", { imported: s.imported }));
+        notify("success", i18n.t("banner.importSuccess", {
+          imported: s.imported,
+          jumpHosts: s.jump_hosts_imported,
+        }));
       }
     } catch (e) {
       notify("error", i18n.t("banner.importFailed", { detail: renderMsg(toMessage(e)) }));

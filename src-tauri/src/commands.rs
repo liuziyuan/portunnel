@@ -378,18 +378,27 @@ pub struct ImportSummary {
     pub jump_hosts_skipped: usize,
 }
 
+#[derive(Serialize)]
+pub struct ExportSummary {
+    pub tunnels: usize,
+    pub jump_hosts: usize,
+}
+
 /// Write every tunnel config (plus keychain secrets, plaintext) to `path`.
 /// The path comes from the frontend dialog plugin; the file never touches JS.
 #[tauri::command]
 pub async fn export_tunnels(
     path: String,
     mgr: State<'_, AppManager>,
-) -> Result<usize, Msg> {
+) -> Result<ExportSummary, Msg> {
     let m = mgr.lock().await;
     let file = transfer::build_export(m.configs(), m.jump_hosts());
-    let count = file.tunnels.len();
+    let summary = ExportSummary {
+        tunnels: file.tunnels.len(),
+        jump_hosts: file.jump_hosts.len(),
+    };
     transfer::write_export(std::path::Path::new(&path), &file)?;
-    Ok(count)
+    Ok(summary)
 }
 
 /// Merge tunnels from an export file into the local list. Conflicting tunnels
@@ -454,13 +463,17 @@ pub async fn import_tunnels(
                 }
             }
         }
-        if let (Some(u), Some(first)) = (&item.secret.target_user, hops.first()) {
-            if let Err(e) = store::set_target_user(&first.host, first.port, u) {
-                warnings.push(Msg::ImportTargetUserKeychainFailed {
-                    name: c.name.clone(),
-                    detail: e.to_string(),
-                });
-            }
+    }
+
+    // Remembered target-host usernames: only for successfully imported
+    // tunnels (conflicts never reach `to_import`). A failed write is a
+    // warning, not an import failure.
+    for w in transfer::plan_target_user_writes(&to_import) {
+        if let Err(e) = store::set_target_user(&w.host, w.port, &w.user) {
+            warnings.push(Msg::ImportTargetUserKeychainFailed {
+                name: w.name.clone(),
+                detail: format!("{}:{}: {e}", w.host, w.port),
+            });
         }
     }
 
