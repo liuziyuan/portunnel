@@ -36,6 +36,7 @@ import RowMenu from "./components/RowMenu";
 import SelectedLabelsBar from "./components/SelectedLabelsBar";
 import TunnelEditor from "./components/TunnelEditor";
 import JumpHostsPage from "./components/JumpHostsPage";
+import JumpHostRowMenu from "./components/JumpHostRowMenu";
 import JumpHostEditor from "./components/JumpHostEditor";
 import DeleteJumpHostDialog from "./components/DeleteJumpHostDialog";
 import PasswordModal from "./components/PasswordModal";
@@ -79,7 +80,8 @@ export type Notify = (level: BannerLevel, message: string) => void;
 
 type OverlayState =
   | { type: "labels"; anchor: DOMRect }
-  | { type: "rowMenu"; tunnelId: string; anchor: DOMRect };
+  | { type: "rowMenu"; tunnelId: string; anchor: DOMRect }
+  | { type: "jumpHostRowMenu"; hostId: string; anchor: DOMRect };
 
 type Page = BusinessPage | "settings";
 
@@ -366,6 +368,12 @@ export default function App() {
         ? null
         : { type: "rowMenu", tunnelId: id, anchor },
     );
+  const handleOpenJumpHostRowMenu = (hostId: string, anchor: DOMRect) =>
+    setOverlay((prev) =>
+      prev?.type === "jumpHostRowMenu" && prev.hostId === hostId
+        ? null
+        : { type: "jumpHostRowMenu", hostId, anchor },
+    );
   const toggleSelectedLabel = (key: string) =>
     setSelectedLabels((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
@@ -624,7 +632,9 @@ export default function App() {
             </>
           )}
 
-          <main className="app-main">
+          <main
+            className={`app-main${page === "jumpHosts" ? " app-main--flush" : ""}`}
+          >
             {page === "tunnels" ? (
               <TunnelWorkspace
                 tunnels={tunnels}
@@ -647,9 +657,13 @@ export default function App() {
                 jumpHosts={jumpHosts}
                 tunnels={tunnels}
                 usageById={jumpHostUsage}
+                menuHostId={
+                  overlay?.type === "jumpHostRowMenu" ? overlay.hostId : null
+                }
+                onOpenRowMenu={(host, anchor) =>
+                  handleOpenJumpHostRowMenu(host.id, anchor)
+                }
                 onAdd={() => setJumpHostEditor({ mode: "add" })}
-                onEdit={(host) => setJumpHostEditor({ mode: "edit", host })}
-                onDelete={(host) => setDeleteJumpHostTarget(host)}
               />
             ) : (
               <SettingsPage
@@ -689,7 +703,7 @@ export default function App() {
               onClear={() => setSelectedLabels([])}
               onMatchMode={setMatchMode}
             />
-          ) : (
+          ) : overlay.type === "rowMenu" ? (
             (() => {
               const info = tunnels.find((t) => t.config.id === overlay.tunnelId);
               if (!info) return null;
@@ -704,6 +718,23 @@ export default function App() {
                     setShowEditor(true);
                   }}
                   onDelete={() => handleDelete(info.config.id)}
+                  onClose={closeOverlay}
+                />
+              );
+            })()
+          ) : (
+            (() => {
+              const host = jumpHosts.find((h) => h.id === overlay.hostId);
+              if (!host) return null;
+              return (
+                <JumpHostRowMenu
+                  key={host.id}
+                  host={host}
+                  usage={jumpHostUsage.get(host.id) ?? 0}
+                  onEdit={(target) =>
+                    setJumpHostEditor({ mode: "edit", host: target })
+                  }
+                  onDelete={(target) => setDeleteJumpHostTarget(target)}
                   onClose={closeOverlay}
                 />
               );

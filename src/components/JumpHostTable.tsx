@@ -7,21 +7,23 @@ interface Props {
   jumpHosts: JumpHost[];
   tunnels: TunnelInfo[];
   usageById: Map<string, number>;
-  onEdit: (host: JumpHost) => void;
-  onDelete: (host: JumpHost) => void;
+  /** Host whose ⋯ menu is currently open, for aria-expanded. */
+  menuHostId: string | null;
+  onOpenRowMenu: (host: JumpHost, anchor: DOMRect) => void;
 }
 
 /**
  * Jump host library table. The usage column is always shown (0 included) and
- * exposes the affected tunnel list through its tooltip, so a disabled delete
- * button still explains why. Usage is computed live, never persisted.
+ * exposes the affected tunnel list through its tooltip; the row ⋯ menu keeps
+ * delete disabled while any tunnel still references the host. Usage is
+ * computed live, never persisted.
  */
 export default function JumpHostTable({
   jumpHosts,
   tunnels,
   usageById,
-  onEdit,
-  onDelete,
+  menuHostId,
+  onOpenRowMenu,
 }: Props) {
   const { t } = useTranslation();
 
@@ -92,20 +94,17 @@ export default function JumpHostTable({
               <td className="jh-col-actions">
                 <button
                   type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => onEdit(host)}
+                  className="icon-btn icon-btn--sm"
+                  data-overlay-trigger="true"
+                  aria-haspopup="menu"
+                  aria-expanded={menuHostId === host.id}
+                  aria-label={t("card.more")}
+                  title={t("card.more")}
+                  onClick={(e) =>
+                    onOpenRowMenu(host, e.currentTarget.getBoundingClientRect())
+                  }
                 >
-                  {t("action.edit")}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm btn--danger-text"
-                  disabled={usage > 0}
-                  title={usage > 0 ? t("jumpHosts.deleteBlockedHint", { count: usage }) : undefined}
-                  onClick={() => onDelete(host)}
-                >
-                  <Icon name="close" size={12} />
-                  {t("action.delete")}
+                  <Icon name="more" />
                 </button>
               </td>
             </tr>

@@ -7,9 +7,9 @@ interface Props {
   jumpHosts: JumpHost[];
   tunnels: TunnelInfo[];
   usageById: Map<string, number>;
+  menuHostId: string | null;
+  onOpenRowMenu: (host: JumpHost, anchor: DOMRect) => void;
   onAdd: () => void;
-  onEdit: (host: JumpHost) => void;
-  onDelete: (host: JumpHost) => void;
 }
 
 /** Full-page jump host business page: sticky head + library table. */
@@ -17,9 +17,9 @@ export default function JumpHostsPage({
   jumpHosts,
   tunnels,
   usageById,
+  menuHostId,
+  onOpenRowMenu,
   onAdd,
-  onEdit,
-  onDelete,
 }: Props) {
   const { t } = useTranslation();
   return (
@@ -46,8 +46,8 @@ export default function JumpHostsPage({
             jumpHosts={jumpHosts}
             tunnels={tunnels}
             usageById={usageById}
-            onEdit={onEdit}
-            onDelete={onDelete}
+            menuHostId={menuHostId}
+            onOpenRowMenu={onOpenRowMenu}
           />
         )}
       </div>
