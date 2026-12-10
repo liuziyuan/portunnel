@@ -36,6 +36,8 @@ export interface TunnelConfig {
   auto_reconnect: boolean;
   group?: string | null;
   environment?: string | null;
+  /** User-defined labels; absent on configs written by older versions. */
+  labels?: string[];
 }
 
 /**

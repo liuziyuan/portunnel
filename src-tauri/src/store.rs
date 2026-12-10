@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-use crate::model::{Msg, TunnelConfig};
+use crate::model::{normalize_labels, Msg, TunnelConfig};
 
 const KEYRING_SERVICE: &str = "sshmgmt";
 
@@ -171,7 +171,12 @@ fn parse_tunnels(data: &str) -> Vec<TunnelConfig> {
     let tunnels: Vec<TunnelConfig> = values
         .into_iter()
         .filter_map(|v| match serde_json::from_value::<TunnelConfig>(v) {
-            Ok(t) => Some(t),
+            Ok(mut t) => {
+                // Labels from older files (or hand edits) are normalized on
+                // load; the file itself is rewritten only on the next save.
+                t.labels = normalize_labels(&t.labels);
+                Some(t)
+            }
             Err(e) => {
                 tracing::warn!("Skipping invalid tunnel entry: {}", e);
                 None
@@ -331,6 +336,23 @@ mod tests {
         assert_eq!(tunnels.len(), 1);
         assert_eq!(tunnels[0].forwards[0].kind, ForwardKind::Local);
         assert_eq!(tunnels[0].forwards[0].remote_bind, None);
+    }
+
+    #[test]
+    fn parse_tunnels_legacy_without_labels() {
+        let tunnels = parse_tunnels(&json!([valid_tunnel("a")]).to_string());
+        assert_eq!(tunnels.len(), 1);
+        assert!(tunnels[0].labels.is_empty());
+    }
+
+    #[test]
+    fn parse_tunnels_normalizes_labels() {
+        let mut t = valid_tunnel("a");
+        t["labels"] = json!(["  Dev ", "", "dev", "Prod"]);
+        let tunnels = parse_tunnels(&json!([t]).to_string());
+
+        assert_eq!(tunnels.len(), 1);
+        assert_eq!(tunnels[0].labels, vec!["Dev", "Prod"]);
     }
 
     /// Fresh, uniquely named temp dir per test: repeatable and parallel-safe.

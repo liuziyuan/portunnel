@@ -24,7 +24,9 @@ export const addTunnel = (
   name?: string,
   group?: string | null,
   environment?: string | null,
-): Promise<TunnelConfig> => invoke("add_tunnel", { rawCommand, name, group, environment });
+  labels?: string[],
+): Promise<TunnelConfig> =>
+  invoke("add_tunnel", { rawCommand, name, group, environment, labels });
 
 export const updateTunnel = (config: TunnelConfig): Promise<void> =>
   invoke("update_tunnel", { config });

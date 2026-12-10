@@ -9,6 +9,8 @@ import {
 } from "../types";
 import type { Notify } from "../App";
 import i18n, { renderMsg, toMessage } from "../i18n";
+import { normalizeLabels } from "../lib/labels";
+import LabelEditor from "./LabelEditor";
 import {
   EMPTY_FORM_STATE,
   configToFormState,
@@ -78,6 +80,7 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
   const [name, setName] = useState(isEdit ? editTarget.config.name : "");
   const [group, setGroup] = useState(isEdit ? (editTarget.config.group ?? "") : "");
   const [environment, setEnvironment] = useState(isEdit ? (editTarget.config.environment ?? "") : "");
+  const [labels, setLabels] = useState<string[]>(isEdit ? (editTarget.config.labels ?? []) : []);
   const [preview, setPreview] = useState<TunnelConfig | null>(null);
   const [parseError, setParseError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -206,6 +209,22 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
     )
   ).sort();
 
+  // Existing labels across all tunnels, keeping the first spelling per
+  // case-insensitive key. Used only as editor suggestions, never persisted.
+  const labelOptions = (() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const t of tunnels) {
+      for (const l of t.config.labels ?? []) {
+        const key = l.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(l);
+      }
+    }
+    return out;
+  })();
+
   // Debounced parse preview (command tab only; switching back to the
   // command tab re-runs this so the preview matches the current text)
   useEffect(() => {
@@ -237,6 +256,7 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
     // Normalize the environment to uppercase so "qa" and "QA" can never
     // become two separate environments (backend does the same).
     const env = environment.trim().toUpperCase() || null;
+    const normalizedLabels = normalizeLabels(labels);
     try {
       if (isEdit) {
         const fresh = await parseCommand(cmd);
@@ -246,9 +266,10 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
           name: name || fresh.name,
           group: g,
           environment: env,
+          labels: normalizedLabels,
         });
       } else {
-        await addTunnel(cmd, name || undefined, g, env);
+        await addTunnel(cmd, name || undefined, g, env, normalizedLabels);
       }
       onSaved();
       onClose();
@@ -478,6 +499,13 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
         <datalist id="env-options">
           {envOptions.map((e) => <option key={e} value={e} />)}
         </datalist>
+
+        <label style={{ ...labelStyle, marginTop: 12 }}>{t("editor.labelsLabel")}</label>
+        <LabelEditor
+          labels={labels}
+          onChange={setLabels}
+          suggestions={labelOptions}
+        />
 
         {saveError && (
           <div style={{ color: "var(--danger)", fontSize: 12, marginTop: 8 }}>{saveError}</div>

@@ -37,6 +37,36 @@ pub struct TunnelConfig {
     /// Optional environment label (e.g. dev, staging, prod)
     #[serde(default)]
     pub environment: Option<String>,
+    /// User-defined labels. Absent in files written by older versions → empty.
+    #[serde(default)]
+    pub labels: Vec<String>,
+}
+
+pub const MAX_LABELS: usize = 8;
+pub const MAX_LABEL_CHARS: usize = 24;
+
+/// Normalize user labels (R5.2). Order: trim → drop empty → truncate to
+/// MAX_LABEL_CHARS code points → case-insensitive dedupe (first spelling wins)
+/// → cap at MAX_LABELS → keep input order. Truncating before deduping means
+/// two labels that differ only past character 24 collapse into one. Idempotent.
+pub fn normalize_labels(raw: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for item in raw {
+        let trimmed = item.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let truncated: String = trimmed.chars().take(MAX_LABEL_CHARS).collect();
+        let lower = truncated.to_lowercase();
+        if out.iter().any(|e| e.to_lowercase() == lower) {
+            continue;
+        }
+        out.push(truncated);
+        if out.len() == MAX_LABELS {
+            break;
+        }
+    }
+    out
 }
 
 impl TunnelConfig {
@@ -539,6 +569,7 @@ mod tests {
             auto_reconnect: true,
             group: None,
             environment: None,
+            labels: Vec::new(),
         }
     }
 
@@ -617,6 +648,70 @@ mod tests {
         assert_eq!(cfg.first_hop(), None);
         assert!(cfg.resolved_hops().is_empty());
         assert!(!cfg.ensure_hops());
+    }
+
+    // ─── labels (R5.1/R5.2) ─────────────────────────────────────────────────
+
+    #[test]
+    fn legacy_json_without_labels_reads_empty() {
+        let json = r#"{"id":"a","name":"n","raw_command":"ssh","jump_user":"u",
+            "jump_host":"h","jump_port":22,"forwards":[],"bind_all":false,
+            "identity_file":null,"auto_reconnect":true}"#;
+        let cfg: TunnelConfig = serde_json::from_str(json).unwrap();
+        assert!(cfg.labels.is_empty());
+    }
+
+    fn labels(raw: &[&str]) -> Vec<String> {
+        raw.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn normalize_labels_trims_and_drops_empty() {
+        assert_eq!(
+            normalize_labels(&labels(&["  dev ", "", "   ", "prod"])),
+            labels(&["dev", "prod"])
+        );
+    }
+
+    #[test]
+    fn normalize_labels_truncates_to_24_chars() {
+        let long = "中".repeat(30);
+        let out = normalize_labels(&[long]);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].chars().count(), MAX_LABEL_CHARS);
+        assert_eq!(out[0], "中".repeat(24));
+    }
+
+    #[test]
+    fn normalize_labels_dedupes_case_insensitive_keep_first() {
+        assert_eq!(
+            normalize_labels(&labels(&["Dev", "dev", "DEV", "Prod"])),
+            labels(&["Dev", "Prod"])
+        );
+    }
+
+    #[test]
+    fn normalize_labels_caps_at_8() {
+        let raw: Vec<String> = (0..12).map(|i| format!("l{i}")).collect();
+        let out = normalize_labels(&raw);
+        assert_eq!(out.len(), MAX_LABELS);
+        assert_eq!(out[0], "l0");
+        assert_eq!(out[7], "l7");
+    }
+
+    #[test]
+    fn normalize_labels_preserves_order_and_is_idempotent() {
+        let first = normalize_labels(&labels(&["b", "a", "c", "a"]));
+        assert_eq!(first, labels(&["b", "a", "c"]));
+        assert_eq!(normalize_labels(&first), first);
+    }
+
+    #[test]
+    fn normalize_labels_dedupes_after_truncation() {
+        // Two labels identical in their first 24 chars collapse into one.
+        let a = format!("{}x", "a".repeat(24));
+        let b = format!("{}y", "a".repeat(24));
+        assert_eq!(normalize_labels(&[a, b]), vec!["a".repeat(24)]);
     }
 
     // ─── Msg serde shape (adjacently tagged, camelCase) ──────────────────────

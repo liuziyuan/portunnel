@@ -1,0 +1,122 @@
+/* Component styles. All colors come from tokens.css (R1.1). */
+
+/* ── Shared form controls ─────────────────────────────────────────────── */
+.input,
+.textarea,
+.select {
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--surface-3);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.input:disabled {
+  color: var(--faint);
+  cursor: not-allowed;
+}
+
+/* ── Label chips ──────────────────────────────────────────────────────── */
+.label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--fg-2);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.label-chip__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.label-chip__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.label-chip--selected {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.label-chip__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--faint);
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.label-chip__remove:hover {
+  background: var(--surface);
+  color: var(--danger);
+}
+
+/* ── Label editor ─────────────────────────────────────────────────────── */
+.label-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.label-editor__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.label-editor__hint {
+  font-size: 11px;
+  color: var(--faint);
+  line-height: 1.5;
+}
+
+.label-editor__hint--warn {
+  color: var(--warn);
+}
+
+.label-editor__suggestions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.label-editor__suggestions-label {
+  color: var(--faint);
+}
+
+.label-editor__suggestion {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.label-editor__suggestion:hover {
+  border-color: var(--line-2);
+  color: var(--fg-2);
+}

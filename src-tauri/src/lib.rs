@@ -268,6 +268,7 @@ mod tests {
             auto_reconnect: true,
             group: None,
             environment: None,
+            labels: Vec::new(),
         }
     }
 

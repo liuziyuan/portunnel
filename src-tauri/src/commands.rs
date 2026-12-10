@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use tokio::sync::Mutex as TokioMutex;
 
-use crate::model::{Msg, TunnelConfig, TunnelInfo, TunnelState};
+use crate::model::{normalize_labels, Msg, TunnelConfig, TunnelInfo, TunnelState};
 use crate::manager::TunnelManager;
 use crate::parser::parse_ssh_command;
 use crate::probe::{self, PortStatus};
@@ -58,11 +58,13 @@ pub async fn add_tunnel(
     name: Option<String>,
     group: Option<String>,
     environment: Option<String>,
+    labels: Option<Vec<String>>,
     mgr: State<'_, AppManager>,
 ) -> Result<TunnelConfig, Msg> {
     let mut config = parse_ssh_command(&raw_command, name)?;
     config.group = group.map(|g| g.trim().to_string()).filter(|g| !g.is_empty());
     config.environment = normalize_env(environment);
+    config.labels = normalize_labels(&labels.unwrap_or_default());
     let mut m = mgr.lock().await;
     m.add_config(config.clone());
     store::save_tunnels(m.configs()).map_err(command_failed)?;
@@ -80,6 +82,7 @@ pub async fn update_tunnel(
     let mut config = config;
     config.group = config.group.map(|g| g.trim().to_string()).filter(|g| !g.is_empty());
     config.environment = normalize_env(config.environment);
+    config.labels = normalize_labels(&config.labels);
     if !m.update_config(config) {
         return Err(Msg::TunnelNotFound);
     }
@@ -233,6 +236,9 @@ pub async fn import_tunnels(
         // too, so an old export can't reintroduce "qa"/"prod" entries.
         c.environment = normalize_env(c.environment.clone());
         c.group = c.group.clone().map(|g| g.trim().to_string()).filter(|g| !g.is_empty());
+        // Labels are normalized before add_config so imported entries match
+        // the same invariants as newly added/edited tunnels.
+        c.labels = normalize_labels(&c.labels);
 
         let hops = c.resolved_hops();
         // Only write Some secrets — null means "not exported", never "delete".
