@@ -105,6 +105,7 @@ pub fn run() {
             commands::submit_password,
             commands::list_public_keys,
             commands::list_private_keys,
+            commands::identity_path_exists,
             commands::delete_saved_password,
             commands::export_tunnels,
             commands::import_tunnels,

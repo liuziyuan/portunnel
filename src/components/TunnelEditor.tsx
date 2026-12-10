@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { addTunnel, updateTunnel, parseCommand, listPrivateKeys, pickPrivateKeyPath } from "../api";
+import { addTunnel, updateTunnel, parseCommand, listPrivateKeys, pickPrivateKeyPath, identityPathExists } from "../api";
 import {
   resolveHops,
   type ForwardSpec,
@@ -449,6 +449,23 @@ export default function TunnelEditor({
       }
       const r = formToCommand(formState, jumpHosts);
       if (!r.ok) return;
+      // Non-blocking guard: a missing identity path only warns, matching the
+      // jump host library behavior; the backend still validates at connect time.
+      const identityPath = formState.identityFile.trim();
+      const usesIdentity =
+        formState.jumpMode === "manual" || formState.identityMode === "override";
+      if (usesIdentity && identityPath) {
+        try {
+          if (!(await identityPathExists(identityPath))) {
+            notify(
+              "warn",
+              i18n.t("editor.identityMissing", { path: identityPath }),
+            );
+          }
+        } catch {
+          // Best-effort check; never block saving.
+        }
+      }
       await saveCommand(r.command, formToJumpLink(formState, jumpHosts));
     } else {
       if (!rawCommand.trim() || parseError) return;

@@ -553,6 +553,15 @@ pub async fn list_private_keys() -> Result<crate::model::PrivateKeyList, Msg> {
     Ok(tunnel::list_private_keys())
 }
 
+/// Non-blocking pre-save check for the tunnel editor's identity override:
+/// whether the configured path exists (with `~/` expansion, matching the
+/// connect-time lookup). A missing path never blocks saving; the caller only
+/// warns.
+#[tauri::command]
+pub async fn identity_path_exists(path: String) -> bool {
+    expand_tilde_path(&path).exists()
+}
+
 // ─── Keychain helpers ─────────────────────────────────────────────────────────
 
 #[tauri::command]

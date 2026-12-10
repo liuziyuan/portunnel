@@ -140,6 +140,10 @@ export const pickPrivateKeyPath = (
     defaultPath: defaultDir || undefined,
   });
 
+/** Whether a configured identity path exists (`~/` expansion on the Rust side). */
+export const identityPathExists = (path: string): Promise<boolean> =>
+  invoke("identity_path_exists", { path });
+
 export const deleteSavedPassword = (id: string): Promise<void> =>
   invoke("delete_saved_password", { id });
 

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { submitPassword, listPublicKeys } from "../api";
+import { computeKeyFingerprint } from "../lib/sshKey";
 import type { PasswordRequiredPayload, PublicKeyInfo } from "../api";
 import type { Notify } from "../App";
 import { renderMsg, toMessage } from "../i18n";
@@ -25,6 +26,7 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
   const [upload, setUpload] = useState(true);
   const [keys, setKeys] = useState<PublicKeyInfo[]>([]);
   const [selectedKey, setSelectedKey] = useState("");
+  const [fingerprint, setFingerprint] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -45,6 +47,25 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
   }, []);
 
   const canUpload = keys.length > 0;
+
+  // Fingerprint of the key about to be uploaded, so a wrong pick is visible
+  // before it lands in the remote authorized_keys.
+  useEffect(() => {
+    const selected = keys.find((k) => k.path === selectedKey);
+    setFingerprint("");
+    if (!selected) return;
+    let cancelled = false;
+    computeKeyFingerprint(selected.content)
+      .then((fp) => {
+        if (!cancelled) setFingerprint(fp);
+      })
+      .catch(() => {
+        // Fingerprint is an extra check; never block the dialog.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [keys, selectedKey]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -151,6 +172,14 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
                   </option>
                 ))}
               </select>
+              {fingerprint && (
+                <div style={{
+                  marginTop: 6, fontSize: 11, color: "var(--muted)",
+                  fontFamily: "monospace", wordBreak: "break-all",
+                }}>
+                  {t("pw.fingerprint", { value: fingerprint })}
+                </div>
+              )}
               {(() => {
                 const sel = keys.find((k) => k.path === selectedKey);
                 if (!sel) return null;
