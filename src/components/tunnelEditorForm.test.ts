@@ -5,6 +5,8 @@ import {
   formToCommand,
   formToJumpLink,
   matchJumpHostId,
+  selectJumpHost,
+  switchJumpMode,
   validateFormState,
   type EditorFormState,
 } from "./tunnelEditorForm";
@@ -145,7 +147,12 @@ describe("tunnelEditorForm jump host mode", () => {
   it("form_to_jump_link_library_and_manual_flags", () => {
     expect(
       formToJumpLink(
-        form({ jumpMode: "library", jumpHostId: "h1", identityMode: "override" }),
+        form({
+          jumpMode: "library",
+          jumpHostId: "h1",
+          identityMode: "override",
+          identityFile: "/keys/own",
+        }),
         [host()],
       ),
     ).toEqual({ jump_host_id: "h1", jump_host_manual: false, identity_override: true });
@@ -156,6 +163,47 @@ describe("tunnelEditorForm jump host mode", () => {
       ),
     ).toEqual({ jump_host_id: "h1", jump_host_manual: false, identity_override: false });
     expect(formToJumpLink(form(), [host()])).toEqual({
+      jump_host_manual: true,
+      identity_override: false,
+    });
+  });
+
+  it("switch_to_library_with_empty_identity_inherits", () => {
+    // Fresh manual form (override + empty path) switches to the library: the
+    // empty override must become inherit so the host default is materialized.
+    const manual = form({
+      jumpMode: "manual",
+      identityMode: "override",
+      identityFile: "",
+    });
+    const switched = switchJumpMode(manual, "library");
+    expect(switched.jumpMode).toBe("library");
+    expect(switched.identityMode).toBe("inherit");
+
+    const selected = selectJumpHost(switched, host());
+    expect(selected.jumpMode).toBe("library");
+    expect(selected.jumpHostId).toBe("h1");
+    expect(selected.identityMode).toBe("inherit");
+
+    // A real custom path keeps the explicit override through mode changes.
+    const custom = form({
+      jumpMode: "manual",
+      identityMode: "override",
+      identityFile: "/keys/own",
+    });
+    expect(switchJumpMode(custom, "library").identityMode).toBe("override");
+    expect(selectJumpHost(switchJumpMode(custom, "library"), host()).identityMode).toBe(
+      "override",
+    );
+
+    // Defensive link metadata: an empty override cannot override anything.
+    expect(
+      formToJumpLink(
+        { ...selected, identityMode: "override", identityFile: "   " },
+        [host()],
+      ),
+    ).toEqual({ jump_host_id: "h1", jump_host_manual: false, identity_override: false });
+    expect(formToJumpLink(custom, [host()])).toEqual({
       jump_host_manual: true,
       identity_override: false,
     });

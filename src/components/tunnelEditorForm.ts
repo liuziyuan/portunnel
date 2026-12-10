@@ -98,6 +98,49 @@ export function selectedJumpHost(
 }
 
 /**
+ * Library mode inherits by default. An "override" choice only means anything
+ * when a path is actually present; an empty path must fall back to inherit so
+ * the backend materializes the jump host's default identity (B4.2/B6.1).
+ */
+function libraryIdentityMode(s: EditorFormState): IdentityMode {
+  if (s.identityMode === "override" && s.identityFile.trim() === "") {
+    return "inherit";
+  }
+  return s.identityMode;
+}
+
+/** Switch between library and manual entry, keeping identity intent sane. */
+export function switchJumpMode(
+  s: EditorFormState,
+  mode: JumpMode,
+): EditorFormState {
+  if (mode === "manual") {
+    return { ...s, jumpMode: "manual", identityMode: "override" };
+  }
+  return { ...s, jumpMode: "library", identityMode: libraryIdentityMode(s) };
+}
+
+/** Select a library host (or clear the selection with `undefined`). */
+export function selectJumpHost(
+  s: EditorFormState,
+  host: JumpHost | undefined,
+): EditorFormState {
+  const next: EditorFormState = {
+    ...s,
+    jumpMode: "library",
+    jumpHostId: host?.id ?? "",
+  };
+  if (!host) return next;
+  return {
+    ...next,
+    jumpUser: host.user,
+    jumpHost: host.host,
+    jumpPort: String(host.port),
+    identityMode: libraryIdentityMode(s),
+  };
+}
+
+/**
  * Validate the form. Library mode only requires an existing selected host —
  * its snapshot fields are not user-editable. Manual mode keeps the legacy
  * username/host/port rules.
@@ -261,7 +304,10 @@ export function formToJumpLink(
     return {
       jump_host_id: host.id,
       jump_host_manual: false,
-      identity_override: s.identityMode === "override",
+      // Defensive guard: an empty override path cannot override anything, so
+      // it must behave as inherit and let the backend materialize the default.
+      identity_override:
+        s.identityMode === "override" && s.identityFile.trim() !== "",
     };
   }
   return { jump_host_manual: true, identity_override: false };

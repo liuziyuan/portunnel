@@ -24,7 +24,9 @@ import {
   isFormBlank,
   matchJumpHostId,
   selectedJumpHost,
+  selectJumpHost,
   stripHostBrackets,
+  switchJumpMode,
   validateFormState,
   type EditorFormState,
   type ForwardRow,
@@ -457,7 +459,7 @@ export default function TunnelEditor({
                 type="button"
                 className="segmented__btn"
                 aria-pressed={formState.jumpMode === "library"}
-                onClick={() => updateForm({ jumpMode: "library" })}
+                onClick={() => updateForm(switchJumpMode(formState, "library"))}
               >
                 {t("editor.selectJumpHost")}
               </button>
@@ -465,9 +467,7 @@ export default function TunnelEditor({
                 type="button"
                 className="segmented__btn"
                 aria-pressed={formState.jumpMode === "manual"}
-                onClick={() =>
-                  updateForm({ jumpMode: "manual", identityMode: "override" })
-                }
+                onClick={() => updateForm(switchJumpMode(formState, "manual"))}
               >
                 {t("editor.manualMode")}
               </button>
@@ -481,16 +481,7 @@ export default function TunnelEditor({
                   onChange={(e) => {
                     const id = e.target.value;
                     const host = jumpHosts.find((h) => h.id === id);
-                    updateForm({
-                      jumpHostId: id,
-                      ...(host
-                        ? {
-                            jumpUser: host.user,
-                            jumpHost: host.host,
-                            jumpPort: String(host.port),
-                          }
-                        : {}),
-                    });
+                    updateForm(selectJumpHost(formState, host));
                   }}
                 >
                   <option value="">{t("editor.selectPlaceholder")}</option>
