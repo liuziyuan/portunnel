@@ -18,6 +18,7 @@ import TunnelEditor from "./components/TunnelEditor";
 import PasswordModal from "./components/PasswordModal";
 import SettingsModal from "./components/SettingsModal";
 import UpdateBar from "./components/UpdateBar";
+import logoMark from "./assets/logo.png";
 
 // ─── Banner (toast) feedback ───────────────────────────────────────────────────
 // error / warn banners are persistent — the user must click ✕ to dismiss them.
@@ -239,8 +240,23 @@ export default function App() {
         justifyContent: "space-between",
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ fontSize: 20 }}>🔌</span>
-          <span style={{ fontSize: 18, fontWeight: 600 }}>{t("app.title")}</span>
+          <img
+            src={logoMark}
+            alt=""
+            width={26}
+            height={26}
+            draggable={false}
+            style={{ display: "block" }}
+          />
+          <span style={{ fontSize: 18, fontWeight: 600, letterSpacing: 0.2 }}>
+            {t("app.title")}
+          </span>
+          <span style={{
+            fontSize: 12, color: "#9ca3af", paddingLeft: 10,
+            borderLeft: "1px solid #374151", whiteSpace: "nowrap",
+          }}>
+            {t("app.tagline")}
+          </span>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           <button onClick={handleExport} style={btnSecondary}>

@@ -1,6 +1,7 @@
 {
   "app": {
-    "title": "SSH Tunnel Manager",
+    "title": "portunnel",
+    "tagline": "SSH Tunnel Manager",
     "windowTitle": "SSH Tunnel Manager"
   },
   "header": {

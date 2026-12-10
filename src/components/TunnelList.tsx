@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { resolveHops, type TunnelInfo, type TunnelState } from "../types";
 import { renderMsg } from "../i18n";
+import logoMark from "../assets/logo.png";
 
 interface Props {
   tunnels: TunnelInfo[];
@@ -183,7 +184,14 @@ export default function TunnelList({
   if (tunnels.length === 0) {
     return (
       <div style={{ textAlign: "center", padding: "60px 0", color: "#6b7280" }}>
-        <div style={{ fontSize: 40, marginBottom: 12 }}>🔌</div>
+        <img
+          src={logoMark}
+          alt=""
+          width={56}
+          height={56}
+          draggable={false}
+          style={{ display: "block", margin: "0 auto 12px", opacity: 0.9 }}
+        />
         <div>{t("list.empty")}</div>
       </div>
     );

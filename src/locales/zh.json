@@ -1,6 +1,7 @@
 {
   "app": {
-    "title": "SSH 隧道管理器",
+    "title": "portunnel",
+    "tagline": "SSH 隧道管理器",
     "windowTitle": "SSH 隧道管理器"
   },
   "header": {
