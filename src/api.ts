@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { save, open } from "@tauri-apps/plugin-dialog";
+import { check, type Update } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
 import i18n from "./i18n";
 import type { LocalizedMessage, TunnelConfig, TunnelInfo, TunnelState } from "./types";
 
@@ -159,3 +161,67 @@ export const onNotice = (
   cb: (payload: NoticePayload) => void
 ): Promise<UnlistenFn> =>
   listen<NoticePayload>("tunnel://notice", (e) => cb(e.payload));
+
+// ─── Updater / Process ───────────────────────────────────────────────────────
+
+export interface UpdateInfo {
+  version: string;
+  /** Release notes from latest.json, when present. */
+  body: string | null;
+}
+
+export interface DownloadProgress {
+  /** Percent 0-100, or null while the total size is unknown. */
+  percent: number | null;
+  downloadedMb: number;
+}
+
+// The plugin's Update handle carries the download/install methods and cannot
+// cross this boundary as plain data. Stash the latest handle module-locally
+// (single-window app) — same pattern as pickExportPath wrapping the dialog
+// plugin. useUpdater guards against re-checking mid-install so the handle
+// can never be swapped while a download is in flight.
+let pendingUpdate: Update | null = null;
+
+export const checkForUpdate = (): Promise<UpdateInfo | null> =>
+  check().then((u) => {
+    pendingUpdate = u;
+    return u ? { version: u.version, body: u.body ?? null } : null;
+  });
+
+export const downloadAndInstallUpdate = (
+  onProgress: (p: DownloadProgress) => void,
+): Promise<void> => {
+  if (!pendingUpdate) return Promise.reject(new Error("no pending update"));
+  let acc = 0;
+  let contentLength: number | null = null;
+  const mb = (bytes: number): number => Math.round((bytes / 1048576) * 10) / 10;
+  return pendingUpdate
+    .downloadAndInstall((event) => {
+      switch (event.event) {
+        case "Started":
+          contentLength = event.data.contentLength ?? null;
+          break;
+        case "Progress":
+          acc += event.data.chunkLength;
+          onProgress({
+            percent:
+              contentLength != null && contentLength > 0
+                ? Math.min(100, Math.round((acc / contentLength) * 100))
+                : null,
+            downloadedMb: mb(acc),
+          });
+          break;
+        case "Finished":
+          onProgress({ percent: 100, downloadedMb: mb(acc) });
+          break;
+      }
+    })
+    .then(() => {
+      // Keep the handle on failure so a retry can reuse it; drop it once the
+      // download+install succeeded (nothing left to install).
+      pendingUpdate = null;
+    });
+};
+
+export const relaunchApp = (): Promise<void> => relaunch();

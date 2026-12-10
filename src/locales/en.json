@@ -189,8 +189,42 @@
     "auto": "Follow system",
     "zh": "简体中文",
     "en": "English",
-    "checkUpdate": "Check for updates",
-    "comingSoon": "Coming soon"
+    "checkUpdate": "Check for updates"
+  },
+  "update": {
+    "newVersion": "New version v{{version}} available",
+    "restartNote": "Updating restarts the app and disconnects active tunnels",
+    "installNow": "Update now",
+    "later": "Later",
+    "blockedQuestion": "Install blocked?",
+    "checking": "Checking…",
+    "downloading": "Downloading {{percent}}%",
+    "downloadingUnknown": "Downloaded {{mb}} MB",
+    "installing": "Installing, restarting soon…",
+    "upToDate": "You're on the latest version",
+    "checkFailed": "Update check failed: {{detail}}",
+    "downloadFailed": "Update download failed: {{detail}}",
+    "installFailed": "Update installation failed: {{detail}}"
+  },
+  "guide": {
+    "title": "Install bypass guide",
+    "intro": "The app ships without platform signing certificates, so your OS may block a fresh install or an update. Follow the steps below to allow it.",
+    "macos": {
+      "step1": "Right-click portunnel in Applications and choose Open (click Open again in the dialog)",
+      "step2": "If still blocked: open System Settings → Privacy & Security, find the portunnel notice and click Open Anyway",
+      "step3Intro": "Or remove the quarantine flag with this terminal command (also fixes the \"app is damaged\" warning):",
+      "copyCommand": "Copy command",
+      "copied": "Copied ✓",
+      "copyFailed": "Copy failed — please copy manually"
+    },
+    "windows": {
+      "intro": "If SmartScreen shows \"Windows protected your PC\" during install or launch:",
+      "step1": "Click More info",
+      "step2": "Click Run anyway"
+    },
+    "linux": {
+      "noAction": "Linux has no mandatory gatekeeping — no extra steps needed."
+    }
   },
   "msg": {
     "noSupportedForwards": "This tunnel has no runnable forwarding rules (possibly written by a newer version). Please upgrade the app.",

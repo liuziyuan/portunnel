@@ -13,10 +13,14 @@ src/                        前端（React + TS）
   App.tsx                   顶层状态、事件监听、错误/成功气泡（banner）系统
   api.ts                    对 Tauri invoke/listen 的类型化封装，前后端事件/命令的唯一入口
   types.ts                  与 Rust model.rs 手动保持同步的 TS 类型
+  updater.ts                useUpdater：更新检查编排（启动延迟 + 每 24h 定时 + 手动）、确认制下载安装状态机（见 docs/planning/提案-自动更新.md）
+  platform.ts               前端平台检测（UA 判断，供安装放行指引按平台显示）
   components/
     TunnelList.tsx           隧道列表、状态灯、连接/断开/重连/删除按钮
     TunnelEditor.tsx          新增/编辑隧道弹窗（粘贴 ssh 命令解析预览）；导出 Overlay 供其他弹窗复用
     PasswordModal.tsx         密码/用户名输入弹窗，公钥选择与上传选项
+    UpdateBar.tsx             发现新版本时的蓝色提示条（立即升级/稍后/下载进度），纯展示
+    InstallGuide.tsx          安装放行指引（按当前平台显示 macOS/Windows 手动放行步骤，含 xattr 命令一键复制）
     UploadKeyModal.tsx        已废弃（手动上传公钥流程），仅保留占位注释
 
 src-tauri/src/               后端（Rust）
@@ -85,6 +89,14 @@ cargo clippy --lib       # lint（manager.rs/parser.rs 有几条历史遗留的�
 5. **`git tag vX.Y.Z && git push origin vX.Y.Z`** ← 真正触发发布的唯一步骤，tag 版本号要和第 1 步的 4 处版本号一致。
 6. GitHub Actions 在 macOS（arm64 + x64）/ Windows / Linux 上构建，产物自动进一个**草稿** Release（`gh run view <run-id>` 或 Actions 页面看进度）。
 7. 人工去 [Releases 页面](https://github.com/liuziyuan/portunnel/releases) 确认草稿内容后点 **Publish**，才算真正对外发布。workflow 不会自动帮你点这一步。
+
+### 应用内自动更新（v2.1.0 起）
+
+应用内置更新通道（tauri-plugin-updater，更新源 `https://github.com/liuziyuan/portunnel/releases/latest/download/latest.json`，方案见 `docs/planning/提案-自动更新.md`），发布时注意三件事：
+
+1. **Publish 是应用内更新对用户生效的前提**：draft Release 的资产（含 latest.json）需鉴权才能访问，不 Publish 老用户永远检查不到更新。而 GitHub 的 `releases/latest/download` 只指向最新 **published** release——忘 Publish = 更新通道整体停摆。
+2. **版本三方一致**：tag、4 处版本号、latest.json 里的 version 必须一致（updater 按此对比），不一致会导致所有用户"永远提示升级"或"永不提示"。Publish 后 `curl -sL` 拉一次 latest.json 肉眼核对 version 与 4 个 platform 条目（darwin-aarch64 / darwin-x86_64 / windows-x86_64 / linux-x86_64，**每个都要有对应 .sig**，漏一个就有一类用户永远更新失败）。
+3. **签名私钥是更新通道的命根子**：`~/.tauri/portunnel.key`（GitHub Secret `TAURI_SIGNING_PRIVATE_KEY`，密码为空）。丢失后无法再签任何新版本、更新通道永久断绝，**GitHub Secrets 不算备份**。已有备份：macOS 登录钥匙串（服务名 `portunnel-updater-signing-key`，2026-12-10 存入并逐字节校验一致）；若原文件丢失，恢复命令：`printf '%s' "$(security find-generic-password -s portunnel-updater-signing-key -w)" > ~/.tauri/portunnel.key`。核对草稿 Release 时确认各平台更新产物（`.app.tar.gz.sig` / NSIS zip `.sig` / AppImage `.sig`）齐全。
 
 ## 其他约定
 

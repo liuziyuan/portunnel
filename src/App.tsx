@@ -12,10 +12,12 @@ import {
 import type { PasswordRequiredPayload, NoticePayload } from "./api";
 import type { TunnelInfo } from "./types";
 import i18n, { applyLanguage, renderMsg, savedLanguageChoice, toMessage } from "./i18n";
+import { useUpdater } from "./updater";
 import TunnelList from "./components/TunnelList";
 import TunnelEditor from "./components/TunnelEditor";
 import PasswordModal from "./components/PasswordModal";
 import SettingsModal from "./components/SettingsModal";
+import UpdateBar from "./components/UpdateBar";
 
 // ─── Banner (toast) feedback ───────────────────────────────────────────────────
 // error / warn banners are persistent — the user must click ✕ to dismiss them.
@@ -54,6 +56,11 @@ export default function App() {
       setTimeout(() => dismissBanner(id), AUTO_DISMISS_MS);
     }
   }, [dismissBanner]);
+
+  // In-app auto-update orchestration (提案-自动更新.md): startup + 24h silent
+  // checks, the update bar, and the confirm-then-install flow all live in the
+  // hook; App only wires it to the UI.
+  const updater = useUpdater(notify);
 
   // Keep a ref mirror of `tunnels` so the state-changed listener (registered
   // once) can look up a tunnel's display name without going stale.
@@ -260,6 +267,19 @@ export default function App() {
         <Banner key={b.id} level={b.level} message={b.message} onClose={() => dismissBanner(b.id)} />
       ))}
 
+      {/* Update bar: pinned like the banners, blue to stay out of their
+          error/warn/success semantics. Rendered between them and <main>. */}
+      {updater.barVisible && updater.update && (
+        <UpdateBar
+          version={updater.update.version}
+          phase={updater.phase}
+          progress={updater.progress}
+          onInstall={updater.install}
+          onPostpone={updater.postpone}
+          onOpenInstallGuide={() => setShowSettings(true)}
+        />
+      )}
+
       <main style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "24px" }}>
         <TunnelList
           tunnels={tunnels}
@@ -302,7 +322,12 @@ export default function App() {
       )}
 
       {showSettings && (
-        <SettingsModal notify={notify} onClose={() => setShowSettings(false)} />
+        <SettingsModal
+          notify={notify}
+          onClose={() => setShowSettings(false)}
+          checkForUpdates={updater.checkNow}
+          updateChecking={updater.checking}
+        />
       )}
     </div>
   );
