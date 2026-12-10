@@ -310,7 +310,7 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
         </div>
 
         {formLocked && (
-          <div style={{ color: "#9ca3af", fontSize: 12, marginTop: -8, marginBottom: 12 }}>
+          <div style={{ color: "var(--muted)", fontSize: 12, marginTop: -8, marginBottom: 12 }}>
             {t("editor.formLockedNote")}
           </div>
         )}
@@ -383,7 +383,7 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
             <div style={{ marginTop: 8 }}>
               <button onClick={addForward} style={btnSecondary}>{t("editor.addForward")}</button>
             </div>
-            <div style={{ color: "#6b7280", fontSize: 12, marginTop: 8 }}>
+            <div style={{ color: "var(--faint)", fontSize: 12, marginTop: 8 }}>
               {t("editor.forwardsHint")}
             </div>
 
@@ -396,7 +396,7 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
                 <div style={{ marginTop: 8 }}>
                   <label style={{
                     display: "flex", gap: 8, alignItems: "center",
-                    fontSize: 13, color: "#9ca3af", marginBottom: 8,
+                    fontSize: 13, color: "var(--muted)", marginBottom: 8,
                   }}>
                     <input
                       type="checkbox"
@@ -428,19 +428,19 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
               placeholder={t("editor.commandPlaceholder")}
               style={{
                 width: "100%", height: 80, fontFamily: "monospace", fontSize: 13,
-                backgroundColor: "#1f2937", color: "#f9fafb", border: "1px solid #374151",
+                backgroundColor: "var(--surface-3)", color: "var(--fg)", border: "1px solid var(--line)",
                 borderRadius: 6, padding: 10, resize: "vertical", boxSizing: "border-box",
               }}
             />
 
             {commandNote && (
-              <div style={{ color: "#fbbf24", fontSize: 12, marginTop: 6 }}>
+              <div style={{ color: "var(--warn)", fontSize: 12, marginTop: 6 }}>
                 {commandNote}
               </div>
             )}
 
             {parseError && (
-              <div style={{ color: "#f87171", fontSize: 12, marginTop: 4 }}>{parseError}</div>
+              <div style={{ color: "var(--danger)", fontSize: 12, marginTop: 4 }}>{parseError}</div>
             )}
 
             {preview && <PreviewPanel config={preview} />}
@@ -480,7 +480,7 @@ export default function TunnelEditor({ editTarget, tunnels, notify, onClose, onS
         </datalist>
 
         {saveError && (
-          <div style={{ color: "#f87171", fontSize: 12, marginTop: 8 }}>{saveError}</div>
+          <div style={{ color: "var(--danger)", fontSize: 12, marginTop: 8 }}>{saveError}</div>
         )}
 
         <div style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "flex-end" }}>
@@ -512,10 +512,10 @@ function PreviewPanel({ config }: { config: TunnelConfig }) {
   const hops = resolveHops(config);
   return (
     <div style={{
-      backgroundColor: "#111827", border: "1px solid #374151",
+      backgroundColor: "var(--bg)", border: "1px solid var(--line)",
       borderRadius: 6, padding: 12, marginTop: 8, fontSize: 12,
     }}>
-      <div style={{ color: "#9ca3af", marginBottom: 6 }}>{t("preview.title")}</div>
+      <div style={{ color: "var(--muted)", marginBottom: 6 }}>{t("preview.title")}</div>
       {hops.length > 1 ? (
         hops.map((h, i) => (
           <Row
@@ -575,8 +575,8 @@ function describeForward(
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: "flex", gap: 8, marginBottom: 4 }}>
-      <span style={{ color: "#6b7280", minWidth: 70, flexShrink: 0 }}>{label}:</span>
-      <span style={{ color: "#e5e7eb", minWidth: 0, overflowWrap: "anywhere" }}>{value}</span>
+      <span style={{ color: "var(--faint)", minWidth: 70, flexShrink: 0 }}>{label}:</span>
+      <span style={{ color: "var(--fg)", minWidth: 0, overflowWrap: "anywhere" }}>{value}</span>
     </div>
   );
 }
@@ -594,7 +594,7 @@ function ErrorHints({
   return (
     <>
       {errors.map((e, i) => (
-        <div key={i} style={{ color: "#f87171", fontSize: 12, marginTop: 4 }}>
+        <div key={i} style={{ color: "var(--danger)", fontSize: 12, marginTop: 4 }}>
           {t(e.code, e.params)}
         </div>
       ))}
@@ -606,13 +606,13 @@ export function Overlay({ children }: { children: React.ReactNode; onClose?: () 
   return (
     <div
       style={{
-        position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.7)",
+        position: "fixed", inset: 0, backgroundColor: "var(--overlay)",
         display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100,
       }}
     >
       <div style={{
-        backgroundColor: "#1e2433", borderRadius: 10, padding: 24,
-        border: "1px solid #374151", boxShadow: "0 20px 60px rgba(0,0,0,0.5)",
+        backgroundColor: "var(--surface)", borderRadius: 10, padding: 24,
+        border: "1px solid var(--line)", boxShadow: "var(--shadow-pop)",
         minWidth: 400, maxWidth: "calc(100vw - 32px)",
         maxHeight: "calc(100vh - 32px)",
       }}>
@@ -623,37 +623,37 @@ export function Overlay({ children }: { children: React.ReactNode; onClose?: () 
 }
 
 const labelStyle: React.CSSProperties = {
-  display: "block", fontSize: 13, color: "#9ca3af", marginBottom: 4,
+  display: "block", fontSize: 13, color: "var(--muted)", marginBottom: 4,
 };
 
 const inputStyle: React.CSSProperties = {
   width: "100%", padding: "8px 10px",
-  backgroundColor: "#1f2937", color: "#f9fafb",
-  border: "1px solid #374151", borderRadius: 6, fontSize: 13,
+  backgroundColor: "var(--surface-3)", color: "var(--fg)",
+  border: "1px solid var(--line)", borderRadius: 6, fontSize: 13,
   boxSizing: "border-box",
 };
 
 const btnPrimary: React.CSSProperties = {
-  padding: "8px 20px", backgroundColor: "#3b82f6", color: "#fff",
+  padding: "8px 20px", backgroundColor: "var(--accent)", color: "var(--on-accent)",
   border: "none", borderRadius: 6, cursor: "pointer", fontSize: 14,
 };
 
 const btnSecondary: React.CSSProperties = {
-  padding: "8px 20px", backgroundColor: "transparent", color: "#9ca3af",
-  border: "1px solid #374151", borderRadius: 6, cursor: "pointer", fontSize: 14,
+  padding: "8px 20px", backgroundColor: "transparent", color: "var(--muted)",
+  border: "1px solid var(--line)", borderRadius: 6, cursor: "pointer", fontSize: 14,
 };
 
 const tabActiveStyle: React.CSSProperties = {
-  padding: "6px 16px", backgroundColor: "#3b82f6", color: "#fff",
+  padding: "6px 16px", backgroundColor: "var(--accent)", color: "var(--on-accent)",
   border: "none", borderRadius: 6, cursor: "pointer", fontSize: 13,
 };
 
 const tabInactiveStyle: React.CSSProperties = {
-  padding: "6px 16px", backgroundColor: "transparent", color: "#9ca3af",
-  border: "1px solid #374151", borderRadius: 6, cursor: "pointer", fontSize: 13,
+  padding: "6px 16px", backgroundColor: "transparent", color: "var(--muted)",
+  border: "1px solid var(--line)", borderRadius: 6, cursor: "pointer", fontSize: 13,
 };
 
 const tabDisabledStyle: React.CSSProperties = {
-  padding: "6px 16px", backgroundColor: "transparent", color: "#4b5563",
-  border: "1px solid #374151", borderRadius: 6, cursor: "not-allowed", fontSize: 13,
+  padding: "6px 16px", backgroundColor: "transparent", color: "var(--faint)",
+  border: "1px solid var(--line)", borderRadius: 6, cursor: "not-allowed", fontSize: 13,
 };

@@ -1,4 +1,3 @@
-import "./App.css";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -19,6 +18,7 @@ import PasswordModal from "./components/PasswordModal";
 import SettingsModal from "./components/SettingsModal";
 import UpdateBar from "./components/UpdateBar";
 import logoMark from "./assets/logo.png";
+import { applyTheme, readTheme, type ThemeChoice } from "./lib/prefs";
 
 // ─── Banner (toast) feedback ───────────────────────────────────────────────────
 // error / warn banners are persistent — the user must click ✕ to dismiss them.
@@ -44,7 +44,14 @@ export default function App() {
   const [banners, setBanners] = useState<Banner[]>([]);
   const [groupOrder, setGroupOrder] = useState<string[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
+  const [theme] = useState<ThemeChoice>(readTheme);
   const bannerIdRef = useRef(0);
+
+  // Theme is applied after mount as an idempotent complement to the inline
+  // pre-mount script in index.html (e.g. storage was unavailable there).
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
 
   const dismissBanner = useCallback((id: number) => {
     setBanners((prev) => prev.filter((b) => b.id !== id));
@@ -229,13 +236,13 @@ export default function App() {
       // does. This keeps the title/actions bar pinned as a permanent top bar
       // and stops the whole document from scrolling behind it.
       height: "100vh", display: "flex", flexDirection: "column",
-      overflow: "hidden", backgroundColor: "#111827", color: "#f9fafb",
+      overflow: "hidden", backgroundColor: "var(--bg)", color: "var(--fg)",
       fontFamily: "system-ui, -apple-system, sans-serif",
     }}>
       {/* Header (never scrolls) */}
       <header style={{
         flexShrink: 0,
-        backgroundColor: "#1e2433", borderBottom: "1px solid #374151",
+        backgroundColor: "var(--surface)", borderBottom: "1px solid var(--line)",
         padding: "14px 24px", display: "flex", alignItems: "center",
         justifyContent: "space-between",
       }}>
@@ -252,8 +259,8 @@ export default function App() {
             {t("app.title")}
           </span>
           <span style={{
-            fontSize: 12, color: "#9ca3af", paddingLeft: 10,
-            borderLeft: "1px solid #374151", whiteSpace: "nowrap",
+            fontSize: 12, color: "var(--muted)", paddingLeft: 10,
+            borderLeft: "1px solid var(--line)", whiteSpace: "nowrap",
           }}>
             {t("app.tagline")}
           </span>
@@ -311,8 +318,8 @@ export default function App() {
         />
 
         <footer style={{
-          marginTop: 32, paddingTop: 16, borderTop: "1px solid #1f2937",
-          fontSize: 12, color: "#6b7280", lineHeight: 1.6,
+          marginTop: 32, paddingTop: 16, borderTop: "1px solid var(--surface-3)",
+          fontSize: 12, color: "var(--faint)", lineHeight: 1.6,
         }}>
           {t("footer.pubkeyHint")}
         </footer>
@@ -352,9 +359,9 @@ export default function App() {
 // ─── Feedback banner row ───────────────────────────────────────────────────────
 
 const BANNER_STYLE: Record<BannerLevel, { bg: string; border: string; fg: string; icon: string }> = {
-  error:   { bg: "#450a0a", border: "#ef4444", fg: "#fca5a5", icon: "⛔" },
-  warn:    { bg: "#422006", border: "#f59e0b", fg: "#fcd34d", icon: "⚠" },
-  success: { bg: "#052e16", border: "#22c55e", fg: "#86efac", icon: "✅" },
+  error:   { bg: "var(--danger-soft)", border: "var(--danger)", fg: "var(--danger)", icon: "⛔" },
+  warn:    { bg: "var(--warn-soft)", border: "var(--warn)", fg: "var(--warn)", icon: "⚠" },
+  success: { bg: "var(--ok-soft)", border: "var(--ok)", fg: "var(--ok)", icon: "✅" },
 };
 
 function Banner({ level, message, onClose }: { level: BannerLevel; message: string; onClose: () => void }) {
@@ -376,10 +383,10 @@ function Banner({ level, message, onClose }: { level: BannerLevel; message: stri
 }
 
 const btnPrimary: React.CSSProperties = {
-  padding: "7px 16px", backgroundColor: "#3b82f6", color: "#fff",
+  padding: "7px 16px", backgroundColor: "var(--accent)", color: "var(--on-accent)",
   border: "none", borderRadius: 6, cursor: "pointer", fontSize: 14,
 };
 const btnSecondary: React.CSSProperties = {
-  padding: "7px 16px", backgroundColor: "transparent", color: "#9ca3af",
-  border: "1px solid #374151", borderRadius: 6, cursor: "pointer", fontSize: 14,
+  padding: "7px 16px", backgroundColor: "transparent", color: "var(--muted)",
+  border: "1px solid var(--line)", borderRadius: 6, cursor: "pointer", fontSize: 14,
 };

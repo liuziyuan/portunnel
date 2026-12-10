@@ -18,12 +18,12 @@ interface Props {
 }
 
 const STATE_COLOR: Record<string, string> = {
-  Connected:        "#22c55e",
-  Connecting:       "#f59e0b",
-  Reconnecting:     "#f59e0b",
-  Disconnected:     "#374151",
-  PasswordRequired: "#3b82f6",
-  Failed:           "#ef4444",
+  Connected:        "var(--ok)",
+  Connecting:       "var(--warn)",
+  Reconnecting:     "var(--warn)",
+  Disconnected:     "var(--faint)",
+  PasswordRequired: "var(--accent)",
+  Failed:           "var(--danger)",
 };
 
 // Coarse filter buckets shown as chips; finer states share a bucket.
@@ -34,11 +34,11 @@ type StateFilter = "all" | "connected" | "connecting" | "failed" | "disconnected
 const FILTER_KEYS: StateFilter[] = ["all", "connected", "connecting", "failed", "disconnected"];
 
 const FILTER_COLOR: Record<StateFilter, string> = {
-  all: "#9ca3af",
-  connected: "#22c55e",
-  connecting: "#f59e0b",
-  failed: "#ef4444",
-  disconnected: "#6b7280",
+  all: "var(--muted)",
+  connected: "var(--ok)",
+  connecting: "var(--warn)",
+  failed: "var(--danger)",
+  disconnected: "var(--faint)",
 };
 
 function bucketOf(state: TunnelState): StateFilter {
@@ -56,7 +56,7 @@ const UNGROUPED_KEY = "\u0000ungrouped";
 
 function StateLight({ state }: { state: TunnelState }) {
   const { t } = useTranslation();
-  const color = STATE_COLOR[state.type] ?? "#374151";
+  const color = STATE_COLOR[state.type] ?? "var(--faint)";
   const title =
     state.type === "Failed"
       ? t("state.failedTooltip", { reason: renderMsg(state.message) })
@@ -74,8 +74,8 @@ function Tag({ label, color }: { label: string; color: string }) {
   return (
     <span style={{
       display: "inline-block", fontSize: 11, padding: "1px 7px",
-      borderRadius: 10, border: `1px solid ${color}33`,
-      color, backgroundColor: `${color}11`,
+      borderRadius: 10, border: `1px solid ${color}`,
+      color, backgroundColor: "color-mix(in srgb, " + color + " 8%, transparent)",
     }}>
       {label}
     </span>
@@ -183,7 +183,7 @@ export default function TunnelList({
 
   if (tunnels.length === 0) {
     return (
-      <div style={{ textAlign: "center", padding: "60px 0", color: "#6b7280" }}>
+      <div style={{ textAlign: "center", padding: "60px 0", color: "var(--faint)" }}>
         <img
           src={logoMark}
           alt=""
@@ -240,16 +240,16 @@ export default function TunnelList({
   const renderRow = (info: TunnelInfo) => {
     const hops = resolveHops(info.config);
     return (
-    <tr key={info.config.id} style={{ borderBottom: "1px solid #1f2937" }}>
+    <tr key={info.config.id} style={{ borderBottom: "1px solid var(--surface-3)" }}>
       <td style={td}>
         {info.config.group
-          ? <Tag label={info.config.group} color="#a78bfa" />
-          : <span style={{ color: "#4b5563", fontSize: 12 }}>—</span>}
+          ? <Tag label={info.config.group} color="var(--hue-1)" />
+          : <span style={{ color: "var(--faint)", fontSize: 12 }}>—</span>}
       </td>
       <td style={td}>
         {info.config.environment
-          ? <Tag label={info.config.environment.toUpperCase()} color="#60a5fa" />
-          : <span style={{ color: "#4b5563", fontSize: 12 }}>—</span>}
+          ? <Tag label={info.config.environment.toUpperCase()} color="var(--accent)" />
+          : <span style={{ color: "var(--faint)", fontSize: 12 }}>—</span>}
       </td>
       <td style={td}>{info.config.name}</td>
       <td style={td}>
@@ -259,29 +259,29 @@ export default function TunnelList({
           <div key={i} style={{ fontSize: 13 }}>
             {f.kind === "remote" ? (
               <>
-                <span style={{ color: "#60a5fa" }}>
+                <span style={{ color: "var(--accent)" }}>
                   {t("forward.remote", {
                     bind: f.remote_bind ? `${f.remote_bind}:` : "",
                     port: f.local_port,
                   })}
                 </span>
                 {f.local_port === 0 && (
-                  <span style={{ color: "#9ca3af", fontSize: 11 }}>
+                  <span style={{ color: "var(--muted)", fontSize: 11 }}>
                     {t("forward.dynamicAlloc")}
                   </span>
                 )}
               </>
             ) : f.kind === "local" || f.kind === "dynamic" ? (
-              <span style={{ color: "#60a5fa" }}>:{f.local_port}</span>
+              <span style={{ color: "var(--accent)" }}>:{f.local_port}</span>
             ) : (
-              <span title={t("forward.unknown")} style={{ color: "#6b7280" }}>—</span>
+              <span title={t("forward.unknown")} style={{ color: "var(--faint)" }}>—</span>
             )}
           </div>
         ))}
       </td>
       <td style={td}>
         {info.config.forwards.map((f, i) => (
-          <div key={i} style={{ fontSize: 12, color: "#d1d5db" }}>
+          <div key={i} style={{ fontSize: 12, color: "var(--fg-2)" }}>
             {f.kind === "dynamic"
               ? t("forward.socks")
               : f.kind === "local" || f.kind === "remote"
@@ -308,19 +308,19 @@ export default function TunnelList({
       </td>
       <td style={{ ...td, whiteSpace: "nowrap" }}>
         {!isActive(info) ? (
-          <Btn onClick={() => onConnect(info.config.id)} color="#3b82f6">{t("action.connect")}</Btn>
+          <Btn onClick={() => onConnect(info.config.id)} color="var(--accent)">{t("action.connect")}</Btn>
         ) : (
-          <Btn onClick={() => onDisconnect(info.config.id)} color="#6b7280">{t("action.disconnect")}</Btn>
+          <Btn onClick={() => onDisconnect(info.config.id)} color="var(--faint)">{t("action.disconnect")}</Btn>
         )}
-        <Btn onClick={() => onReconnect(info.config.id)} color="#f59e0b">{t("action.reconnect")}</Btn>
-        <Btn onClick={() => onEdit(info)} color="#8b5cf6">{t("action.edit")}</Btn>
+        <Btn onClick={() => onReconnect(info.config.id)} color="var(--warn)">{t("action.reconnect")}</Btn>
+        <Btn onClick={() => onEdit(info)} color="var(--accent)">{t("action.edit")}</Btn>
         {confirmId === info.config.id ? (
           <>
-            <Btn onClick={() => { onDelete(info.config.id); setConfirmId(null); }} color="#dc2626">{t("action.confirmDelete")}</Btn>
-            <Btn onClick={() => setConfirmId(null)} color="#6b7280">{t("action.cancel")}</Btn>
+            <Btn onClick={() => { onDelete(info.config.id); setConfirmId(null); }} color="var(--danger)">{t("action.confirmDelete")}</Btn>
+            <Btn onClick={() => setConfirmId(null)} color="var(--faint)">{t("action.cancel")}</Btn>
           </>
         ) : (
-          <Btn onClick={() => setConfirmId(info.config.id)} color="#ef4444">{t("action.delete")}</Btn>
+          <Btn onClick={() => setConfirmId(info.config.id)} color="var(--danger)">{t("action.delete")}</Btn>
         )}
       </td>
     </tr>
@@ -329,7 +329,7 @@ export default function TunnelList({
 
   const tableHeader = (
     <thead>
-      <tr style={{ borderBottom: "1px solid #374151", color: "#9ca3af", fontSize: 12 }}>
+      <tr style={{ borderBottom: "1px solid var(--line)", color: "var(--muted)", fontSize: 12 }}>
         <th style={th}>{t("table.project")}</th>
         <th style={th}>{t("table.environment")}</th>
         <th style={th}>{t("table.name")}</th>
@@ -355,8 +355,8 @@ export default function TunnelList({
           placeholder={t("list.searchPlaceholder")}
           style={{
             flex: 1, minWidth: 220, maxWidth: 420, padding: "7px 12px",
-            fontSize: 13, color: "#f9fafb", backgroundColor: "#1f2937",
-            border: "1px solid #374151", borderRadius: 6, outline: "none",
+            fontSize: 13, color: "var(--fg)", backgroundColor: "var(--surface-3)",
+            border: "1px solid var(--line)", borderRadius: 6, outline: "none",
           }}
         />
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -367,9 +367,9 @@ export default function TunnelList({
               style={{
                 padding: "4px 10px", fontSize: 12, borderRadius: 12,
                 cursor: "pointer",
-                color: stateFilter === f ? "#111827" : FILTER_COLOR[f],
+                color: stateFilter === f ? "var(--on-accent)" : FILTER_COLOR[f],
                 backgroundColor: stateFilter === f ? FILTER_COLOR[f] : "transparent",
-                border: `1px solid ${FILTER_COLOR[f]}66`,
+                border: `1px solid color-mix(in srgb, ${FILTER_COLOR[f]} 40%, transparent)`,
               }}
             >
               {t(`filter.${f}`)}({counts[f]})
@@ -380,8 +380,8 @@ export default function TunnelList({
             title={anyExpanded ? t("list.collapseAllTitle") : t("list.expandAllTitle")}
             style={{
               padding: "4px 10px", fontSize: 12, borderRadius: 12,
-              cursor: "pointer", color: "#9ca3af", backgroundColor: "transparent",
-              border: "1px solid #374151",
+              cursor: "pointer", color: "var(--muted)", backgroundColor: "transparent",
+              border: "1px solid var(--line)",
             }}
           >
             {anyExpanded ? t("list.collapseAll") : t("list.expandAll")}
@@ -390,7 +390,7 @@ export default function TunnelList({
       </div>
 
       {filtered.length === 0 ? (
-        <div style={{ textAlign: "center", padding: "40px 0", color: "#6b7280" }}>
+        <div style={{ textAlign: "center", padding: "40px 0", color: "var(--faint)" }}>
           {t("list.noMatch")}
         </div>
       ) : (
@@ -418,11 +418,11 @@ export default function TunnelList({
                 style={{
                   display: "flex", alignItems: "center", gap: 10,
                   padding: "8px 12px", cursor: "pointer", userSelect: "none",
-                  backgroundColor: "#1e2433", borderRadius: 6,
-                  borderBottom: "1px solid #374151",
+                  backgroundColor: "var(--surface)", borderRadius: 6,
+                  borderBottom: "1px solid var(--line)",
                   ...(isDropTarget ? {
-                    border: "1px solid #3b82f6",
-                    boxShadow: "0 0 0 1px #3b82f6",
+                    border: "1px solid var(--accent)",
+                    boxShadow: "0 0 0 1px var(--accent)",
                   } : {}),
                   opacity: dragKey === key ? 0.4 : 1,
                 }}
@@ -439,7 +439,7 @@ export default function TunnelList({
                   }}
                   onDragEnd={() => { setDragKey(null); setDropKey(null); }}
                   style={{
-                    fontSize: 12, color: canDrag ? "#6b7280" : "#374151",
+                    fontSize: 12, color: canDrag ? "var(--faint)" : "var(--line)",
                     width: 14, flexShrink: 0,
                     cursor: canDrag ? "grab" : "not-allowed",
                     lineHeight: 1,
@@ -447,13 +447,13 @@ export default function TunnelList({
                 >
                   ⠿
                 </span>
-                <span style={{ fontSize: 10, color: "#9ca3af", width: 12 }}>
+                <span style={{ fontSize: 10, color: "var(--muted)", width: 12 }}>
                   {isCollapsed ? "▶" : "▼"}
                 </span>
                 {isUngrouped
-                  ? <span style={{ fontSize: 13, color: "#6b7280" }}>{label}</span>
-                  : <Tag label={label} color="#a78bfa" />}
-                <span style={{ fontSize: 12, color: "#9ca3af" }}>
+                  ? <span style={{ fontSize: 13, color: "var(--faint)" }}>{label}</span>
+                  : <Tag label={label} color="var(--hue-1)" />}
+                <span style={{ fontSize: 12, color: "var(--muted)" }}>
                   {t("list.groupCount", { count: items.length, connected })}
                 </span>
               </div>
@@ -487,12 +487,12 @@ function Btn({
       style={{
         marginRight: 4, padding: "3px 8px", fontSize: 12,
         backgroundColor: "transparent",
-        border: `1px solid ${disabled ? "#374151" : color}`,
-        color: disabled ? "#4b5563" : color, borderRadius: 4,
+        border: `1px solid ${disabled ? "var(--line)" : color}`,
+        color: disabled ? "var(--faint)" : color, borderRadius: 4,
         cursor: disabled ? "not-allowed" : "pointer",
         opacity: disabled ? 0.5 : 1,
       }}
-      onMouseEnter={(e) => { if (!disabled) (e.target as HTMLButtonElement).style.backgroundColor = color + "22"; }}
+      onMouseEnter={(e) => { if (!disabled) (e.target as HTMLButtonElement).style.backgroundColor = `color-mix(in srgb, ${color} 13%, transparent)`; }}
       onMouseLeave={(e) => { if (!disabled) (e.target as HTMLButtonElement).style.backgroundColor = "transparent"; }}
     >
       {children}

@@ -70,8 +70,8 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
 
   const inputStyle: React.CSSProperties = {
     width: "100%", padding: "10px 12px", fontSize: 14,
-    backgroundColor: "#1f2937", color: "#f9fafb",
-    border: "1px solid #374151", borderRadius: 6,
+    backgroundColor: "var(--surface-3)", color: "var(--fg)",
+    border: "1px solid var(--line)", borderRadius: 6,
     boxSizing: "border-box",
   };
 
@@ -87,9 +87,9 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
     <Overlay onClose={onClose}>
       <div style={{ width: 400 }}>
         <h3 style={{ marginTop: 0, marginBottom: 4 }}>{title}</h3>
-        <p style={{ color: "#9ca3af", fontSize: 13, marginBottom: 4 }}>{renderMsg(prompt)}</p>
-        <p style={{ color: "#6b7280", fontSize: 12, marginBottom: 16 }}>
-          {hostLabel}<code style={{ color: "#60a5fa" }}>{host}</code>
+        <p style={{ color: "var(--muted)", fontSize: 13, marginBottom: 4 }}>{renderMsg(prompt)}</p>
+        <p style={{ color: "var(--faint)", fontSize: 12, marginBottom: 16 }}>
+          {hostLabel}<code style={{ color: "var(--accent)" }}>{host}</code>
         </p>
 
         <form onSubmit={handleSubmit}>
@@ -114,7 +114,7 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
 
           <label style={{
             display: "flex", alignItems: "center", gap: 8,
-            marginTop: 12, cursor: "pointer", fontSize: 13, color: "#d1d5db",
+            marginTop: 12, cursor: "pointer", fontSize: 13, color: "var(--fg-2)",
           }}>
             <input
               type="checkbox"
@@ -127,7 +127,7 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
           <label style={{
             display: "flex", alignItems: "center", gap: 8,
             marginTop: 8, fontSize: 13,
-            color: canUpload ? "#d1d5db" : "#6b7280",
+            color: canUpload ? "var(--fg-2)" : "var(--faint)",
             cursor: canUpload ? "pointer" : "not-allowed",
           }}>
             <input
@@ -157,7 +157,7 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
                 if (!sel) return null;
                 return (
                   <div style={{
-                    marginTop: 6, fontSize: 11, color: "#6b7280",
+                    marginTop: 6, fontSize: 11, color: "var(--faint)",
                     fontFamily: "monospace", wordBreak: "break-all",
                     lineHeight: 1.5,
                   }}>
@@ -168,13 +168,13 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
             </div>
           )}
           {!canUpload && (
-            <div style={{ color: "#6b7280", fontSize: 11, marginTop: 4 }}>
+            <div style={{ color: "var(--faint)", fontSize: 11, marginTop: 4 }}>
               {t("pw.noPubkeyFound")}
             </div>
           )}
 
           {error && (
-            <div style={{ color: "#f87171", fontSize: 12, marginTop: 8 }}>{error}</div>
+            <div style={{ color: "var(--danger)", fontSize: 12, marginTop: 8 }}>{error}</div>
           )}
 
           <div style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "flex-end" }}>
@@ -182,8 +182,8 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
               type="button"
               onClick={onCancel}
               style={{
-                padding: "8px 16px", backgroundColor: "transparent", color: "#9ca3af",
-                border: "1px solid #374151", borderRadius: 6, cursor: "pointer", fontSize: 14,
+                padding: "8px 16px", backgroundColor: "transparent", color: "var(--muted)",
+                border: "1px solid var(--line)", borderRadius: 6, cursor: "pointer", fontSize: 14,
               }}
             >
               {t("common.cancel")}
@@ -192,7 +192,7 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
               type="submit"
               disabled={submitting || !password || (needUsername && !username.trim())}
               style={{
-                padding: "8px 20px", backgroundColor: "#3b82f6", color: "#fff",
+                padding: "8px 20px", backgroundColor: "var(--accent)", color: "var(--on-accent)",
                 border: "none", borderRadius: 6, cursor: "pointer", fontSize: 14,
                 opacity: submitting || !password || (needUsername && !username.trim()) ? 0.6 : 1,
               }}

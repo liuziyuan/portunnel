@@ -21,7 +21,7 @@ const CHOICES: LangChoice[] = ["auto", "zh", "en"];
 
 const hrStyle: React.CSSProperties = {
   border: "none",
-  borderTop: "1px solid #374151",
+  borderTop: "1px solid var(--line)",
   margin: "16px 0",
 };
 
@@ -49,7 +49,7 @@ export default function SettingsModal({
       <div style={{ width: 420 }}>
         <h3 style={{ marginTop: 0, marginBottom: 16 }}>{t("settings.title")}</h3>
 
-        <div style={{ fontSize: 13, color: "#9ca3af", marginBottom: 8 }}>
+        <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 8 }}>
           {t("settings.language")}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
@@ -58,7 +58,7 @@ export default function SettingsModal({
               key={c}
               style={{
                 display: "flex", alignItems: "center", gap: 8,
-                fontSize: 14, color: "#d1d5db", cursor: "pointer",
+                fontSize: 14, color: "var(--fg-2)", cursor: "pointer",
               }}
             >
               <input
@@ -74,7 +74,7 @@ export default function SettingsModal({
 
         <hr style={hrStyle} />
 
-        <div style={{ fontSize: 13, color: "#9ca3af", marginBottom: 8 }}>
+        <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 8 }}>
           {t("settings.checkUpdate")}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
@@ -83,9 +83,9 @@ export default function SettingsModal({
             disabled={updateChecking}
             style={{
               padding: "7px 16px",
-              backgroundColor: updateChecking ? "#1f2937" : "#2563eb",
-              color: updateChecking ? "#6b7280" : "#ffffff",
-              border: `1px solid ${updateChecking ? "#374151" : "#2563eb"}`,
+              backgroundColor: updateChecking ? "var(--surface-3)" : "var(--accent)",
+              color: updateChecking ? "var(--faint)" : "var(--on-accent)",
+              border: `1px solid ${updateChecking ? "var(--line)" : "var(--accent)"}`,
               borderRadius: 6,
               fontSize: 13,
               cursor: updateChecking ? "not-allowed" : "pointer",
@@ -103,8 +103,8 @@ export default function SettingsModal({
           <button
             onClick={onClose}
             style={{
-              padding: "8px 20px", backgroundColor: "transparent", color: "#9ca3af",
-              border: "1px solid #374151", borderRadius: 6, cursor: "pointer", fontSize: 14,
+              padding: "8px 20px", backgroundColor: "transparent", color: "var(--muted)",
+              border: "1px solid var(--line)", borderRadius: 6, cursor: "pointer", fontSize: 14,
             }}
           >
             {t("common.cancel")}

@@ -1,0 +1,136 @@
+/* Semantic design tokens (R1.1/R1.5).
+ *
+ * All component colors come from these variables. The only other place a
+ * color literal may appear is src/lib/themePreview.ts (theme preview cards).
+ * Theme switching is driven by <html data-theme="light|dark">; "system" leaves
+ * the attribute unset so the prefers-color-scheme block below applies. The two
+ * dark blocks must stay byte-identical.
+ */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f1f4f9;
+  --surface: #ffffff;
+  --surface-2: #f7f9fc;
+  --surface-3: #edf1f7;
+  --line: #dde3ed;
+  --line-2: #c8d1e0;
+  --fg: #18202e;
+  --fg-2: #3b4658;
+  --muted: #657185;
+  --faint: #8a95a7;
+  --accent: #2355d4;
+  --accent-hover: #1b47b5;
+  --accent-soft: #e6edfd;
+  --on-accent: #ffffff;
+  --ok: #0d7a48;
+  --ok-soft: #e3f5ea;
+  --ok-line: #b4dfc6;
+  --warn: #975a00;
+  --warn-soft: #fdf0da;
+  --warn-line: #efd2a0;
+  --danger: #bd2530;
+  --danger-soft: #fdeceb;
+  --danger-line: #f2c2c5;
+  --brand: #d35f79;
+  --hue-1: #7157e6;
+  --hue-2: #0c8f83;
+  --hue-3: #c0487a;
+  --hue-4: #3567d6;
+  --hue-5: #9a6a10;
+  --hue-6: #5f7a1e;
+  --hue-7: #b03f7f;
+  --hue-8: #0e7490;
+  --shadow: 0 1px 2px rgba(23, 32, 48, 0.05), 0 10px 30px rgba(23, 32, 48, 0.07);
+  --shadow-pop: 0 10px 30px rgba(23, 32, 48, 0.18);
+  --overlay: rgba(23, 32, 48, 0.45);
+  --progress-track: rgba(255, 255, 255, 0.35);
+}
+
+/* System dark: only when no explicit data-theme attribute is set. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --bg: #0c1119;
+    --surface: #131b26;
+    --surface-2: #171f2c;
+    --surface-3: #1d2735;
+    --line: #243043;
+    --line-2: #334158;
+    --fg: #eef2f8;
+    --fg-2: #c2ccda;
+    --muted: #93a0b2;
+    --faint: #6b788b;
+    --accent: #7ea3ff;
+    --accent-hover: #9cb9ff;
+    --accent-soft: #1a2740;
+    --on-accent: #0a1020;
+    --ok: #3ddc84;
+    --ok-soft: #0d2a1d;
+    --ok-line: #1e5137;
+    --warn: #f3b544;
+    --warn-soft: #2a2010;
+    --warn-line: #5a4418;
+    --danger: #ff7d7d;
+    --danger-soft: #2b1517;
+    --danger-line: #5e2529;
+    --brand: #f08fa4;
+    --hue-1: #a493ff;
+    --hue-2: #2fd3bf;
+    --hue-3: #f07ba6;
+    --hue-4: #7ea3ff;
+    --hue-5: #e2aa45;
+    --hue-6: #a8bf5a;
+    --hue-7: #f07bc4;
+    --hue-8: #4cc7dd;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 14px 36px rgba(0, 0, 0, 0.42);
+    --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.55);
+    --overlay: rgba(0, 0, 0, 0.62);
+    --progress-track: rgba(255, 255, 255, 0.18);
+  }
+}
+
+/* Explicit dark: same values as the system-dark block above. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0c1119;
+  --surface: #131b26;
+  --surface-2: #171f2c;
+  --surface-3: #1d2735;
+  --line: #243043;
+  --line-2: #334158;
+  --fg: #eef2f8;
+  --fg-2: #c2ccda;
+  --muted: #93a0b2;
+  --faint: #6b788b;
+  --accent: #7ea3ff;
+  --accent-hover: #9cb9ff;
+  --accent-soft: #1a2740;
+  --on-accent: #0a1020;
+  --ok: #3ddc84;
+  --ok-soft: #0d2a1d;
+  --ok-line: #1e5137;
+  --warn: #f3b544;
+  --warn-soft: #2a2010;
+  --warn-line: #5a4418;
+  --danger: #ff7d7d;
+  --danger-soft: #2b1517;
+  --danger-line: #5e2529;
+  --brand: #f08fa4;
+  --hue-1: #a493ff;
+  --hue-2: #2fd3bf;
+  --hue-3: #f07ba6;
+  --hue-4: #7ea3ff;
+  --hue-5: #e2aa45;
+  --hue-6: #a8bf5a;
+  --hue-7: #f07bc4;
+  --hue-8: #4cc7dd;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.55);
+  --overlay: rgba(0, 0, 0, 0.62);
+  --progress-track: rgba(255, 255, 255, 0.18);
+}

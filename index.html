@@ -4,7 +4,20 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Tauri + React + Typescript</title>
+    <title>portunnel</title>
+    <script>
+      // Pre-mount theme script (R1.3): set <html data-theme> before React
+      // renders so the first frame already uses the saved palette. Must stay
+      // in sync with src/lib/prefs.ts (key and values).
+      (function () {
+        try {
+          var t = localStorage.getItem("portunnel.theme");
+          if (t === "light" || t === "dark") {
+            document.documentElement.setAttribute("data-theme", t);
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
 
   <body>
