@@ -19,6 +19,11 @@ fn config_dir() -> PathBuf {
     base_dir().join(APP_DIR_NAME)
 }
 
+/// Display path of the live data directory, for the settings page (read-only).
+pub fn data_dir_display() -> String {
+    config_dir().display().to_string()
+}
+
 /// Legacy data dir; only `migrate_legacy_data_dir` may reference it.
 fn legacy_config_dir() -> PathBuf {
     base_dir().join(LEGACY_DIR_NAME)

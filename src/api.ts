@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getVersion } from "@tauri-apps/api/app";
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -16,6 +17,12 @@ export const parseCommand = (raw: string): Promise<TunnelConfig> =>
 /** Structured startup-migration warning produced at backend init, if any. */
 export const getStartupWarning = (): Promise<LocalizedMessage | null> =>
   invoke("get_startup_warning");
+
+/** Authoritative data directory for the current platform (read-only). */
+export const getDataDir = (): Promise<string> => invoke("get_data_dir");
+
+/** App version from tauri.conf.json, as shown in settings. */
+export const getAppVersion = (): Promise<string> => getVersion();
 
 // ─── CRUD ─────────────────────────────────────────────────────────────────────
 

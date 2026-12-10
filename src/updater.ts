@@ -26,8 +26,10 @@ export interface UseUpdaterResult {
   checking: boolean;
   /** Whether App should render the update bar. */
   barVisible: boolean;
-  /** Manual check: outcomes surface as banners, a new version re-shows the bar. */
-  checkNow: () => Promise<void>;
+  /** Manual check: returns the found version (null = up to date). Failures are
+   * reported via a warn banner and then rethrown so the settings page can
+   * avoid showing an "up to date" result for an error. */
+  checkNow: () => Promise<UpdateInfo | null>;
   /** 「立即升级」: download with progress → install → relaunch. */
   install: () => void;
   /** 「稍后」: hide the bar for the rest of this session (memory only). */
@@ -106,22 +108,22 @@ export function useUpdater(notify: Notify): UseUpdaterResult {
     };
   }, [silentCheck]);
 
-  const checkNow = useCallback(async (): Promise<void> => {
-    if (checkingRef.current) return;
+  const checkNow = useCallback(async (): Promise<UpdateInfo | null> => {
+    if (checkingRef.current) return null;
     setChecking(true);
     try {
       const u = await checkForUpdate();
-      if (!u) {
-        notify("success", i18n.t("update.upToDate"));
-      } else {
+      if (u) {
         setUpdate(u);
         setPhase("available");
         // A manual check re-shows the bar even after 「稍后」 — postponing
         // only mutes automatic prompts for this session.
         setPostponed(false);
       }
+      return u;
     } catch (e) {
       notify("warn", i18n.t("update.checkFailed", { detail: errText(e) }));
+      throw e;
     } finally {
       setChecking(false);
     }

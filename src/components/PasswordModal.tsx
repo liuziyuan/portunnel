@@ -4,8 +4,7 @@ import { submitPassword, listPublicKeys } from "../api";
 import type { PasswordRequiredPayload, PublicKeyInfo } from "../api";
 import type { Notify } from "../App";
 import { renderMsg, toMessage } from "../i18n";
-import { Overlay } from "./TunnelEditor";
-
+import Overlay from "./Overlay";
 interface Props {
   request: PasswordRequiredPayload;
   notify: Notify;

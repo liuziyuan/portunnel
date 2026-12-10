@@ -99,8 +99,8 @@ export default i18next as I18n;
  * it, and sync the tray menu + window title via the rebuild commands (A2).
  * Idempotent: applying the current choice is a no-op language-wise and just
  * refreshes the tray/title. Storage failures degrade to an in-memory choice
- * for this session. Invoke failures propagate to the caller — App and
- * SettingsModal surface them as warn banners without blocking the switch.
+ * for this session. Invoke failures propagate to the caller — App and the
+ * settings page surface them as warn banners without blocking the switch.
  */
 export async function applyLanguage(choice: LangChoice): Promise<void> {
   try {

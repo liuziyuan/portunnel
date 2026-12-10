@@ -7,12 +7,10 @@
   "header": {
     "export": "⬇ Export",
     "import": "⬆ Import",
-    "reconnectAll": "🔄 Reconnect all",
+    "reconnectAll": "Reconnect all",
     "add": "+ Add tunnel",
-    "settings": "Settings"
-  },
-  "footer": {
-    "pubkeyHint": "🔑 When connecting with a username and password, check \"Upload public key after connect\" to go passwordless next time."
+    "settings": "Settings",
+    "more": "More"
   },
   "empty": {
     "pubkeyHint": "🔑 When connecting with a username and password, check \"Upload public key after connect\" to go passwordless next time."
@@ -232,7 +230,9 @@
     "saveGroupOrderFailed": "Failed to save the group order: {{detail}}",
     "saveCollapsedFailed": "Failed to save collapsed groups: {{detail}}",
     "cancelConnectFailed": "Failed to cancel the connection: {{detail}}",
-    "bulkFailed": "Bulk action partially failed: {{failed}}/{{total}} failed ({{detail}})"
+    "bulkFailed": "Bulk action partially failed: {{failed}}/{{total}} failed ({{detail}})",
+    "versionFailed": "Failed to read the app version",
+    "dataDirFailed": "Failed to read the data directory"
   },
   "dialog": {
     "tunnelFilter": "SSH tunnel config"
@@ -248,7 +248,43 @@
     "auto": "Follow system",
     "zh": "简体中文",
     "en": "English",
-    "checkUpdate": "Check for updates"
+    "checkUpdate": "Check for updates",
+    "back": "Back",
+    "navAppearance": "Appearance",
+    "navList": "List",
+    "navLanguage": "Language & region",
+    "navUpdate": "Updates",
+    "navAdvanced": "Advanced",
+    "themeTitle": "Theme",
+    "themeSystem": "Follow system",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "themeSystemDesc": "Switch with the system appearance",
+    "themeLightDesc": "Always use the light palette",
+    "themeDarkDesc": "Always use the dark palette",
+    "defaultViewTitle": "Default view",
+    "viewCards": "Cards",
+    "viewList": "Rows",
+    "viewCardsDesc": "Card grid with compact information",
+    "viewListDesc": "Table rows for side-by-side comparison",
+    "currentVersion": "Current version",
+    "dataDir": "Data directory",
+    "copyPath": "Copy path",
+    "copied": "Path copied",
+    "copyFailed": "Copy failed; the text is selected, please copy manually",
+    "reset": "Reset settings",
+    "resetConfirm": "Click again to confirm",
+    "resetDone": "Settings reset to defaults",
+    "resetHint": "Only theme, default view and language are reset; tunnels, labels and passwords are untouched.",
+    "pubkeyTitle": "Public key upload",
+    "pubkeyHint": "After connecting you can check \"Upload public key after connect\" to install this machine's key on the jump or target host for passwordless logins.",
+    "installGuide": "Install bypass guide",
+    "languageHint": "Language changes apply immediately and also update the tray menu and window title."
+  },
+  "status": {
+    "summary": "{{projects}} projects · {{tunnels}} tunnels · {{connected}} connected",
+    "searchShortcut": "{{mod}}F Search",
+    "settingsShortcut": "{{mod}}, Settings"
   },
   "update": {
     "newVersion": "New version v{{version}} available",

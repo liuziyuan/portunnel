@@ -50,6 +50,13 @@ pub async fn get_startup_warning() -> Option<Msg> {
     store::startup_warning()
 }
 
+/// Read-only support command for the settings page (R8.7): the authoritative
+/// data directory for the current platform. No writes, no failure path.
+#[tauri::command]
+pub async fn get_data_dir() -> String {
+    store::data_dir_display()
+}
+
 // ─── CRUD ─────────────────────────────────────────────────────────────────────
 
 #[tauri::command]

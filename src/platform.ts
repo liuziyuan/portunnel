@@ -13,3 +13,8 @@ export function detectPlatform(): Platform {
   if (/Linux|X11/.test(ua)) return "linux";
   return "unknown";
 }
+
+/** Modifier shown in shortcut hints: ⌘ on macOS, Ctrl elsewhere. */
+export function shortcutModifier(): string {
+  return detectPlatform() === "macos" ? "⌘" : "Ctrl";
+}

@@ -70,6 +70,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::list_tunnels,
             commands::get_startup_warning,
+            commands::get_data_dir,
             commands::parse_command,
             commands::add_tunnel,
             commands::update_tunnel,

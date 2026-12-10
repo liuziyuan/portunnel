@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { useTranslation } from "react-i18next";
 import {
   listTunnels, connectTunnel, disconnectTunnel, reconnectTunnel,
   reconnectAll, deleteTunnel, onStateChanged, onPasswordRequired, onNotice,
@@ -10,8 +9,16 @@ import {
 } from "./api";
 import type { PasswordRequiredPayload, NoticePayload } from "./api";
 import type { TunnelInfo } from "./types";
-import i18n, { applyLanguage, renderMsg, savedLanguageChoice, toMessage } from "./i18n";
+import i18n, {
+  applyLanguage,
+  renderMsg,
+  savedLanguageChoice,
+  toMessage,
+  type LangChoice,
+} from "./i18n";
 import { useUpdater } from "./updater";
+import Header from "./components/Header";
+import StatusBar from "./components/StatusBar";
 import Toolbar from "./components/Toolbar";
 import TunnelWorkspace from "./components/TunnelWorkspace";
 import FloatingLayer from "./components/FloatingLayer";
@@ -20,13 +27,15 @@ import RowMenu from "./components/RowMenu";
 import SelectedLabelsBar from "./components/SelectedLabelsBar";
 import TunnelEditor from "./components/TunnelEditor";
 import PasswordModal from "./components/PasswordModal";
-import SettingsModal from "./components/SettingsModal";
+import SettingsPage, {
+  type SettingsSection,
+} from "./components/settings/SettingsPage";
 import UpdateBar from "./components/UpdateBar";
-import logoMark from "./assets/logo.png";
 import {
   applyTheme,
   readTheme,
   readView,
+  writeTheme,
   writeView,
   type ThemeChoice,
   type ViewChoice,
@@ -58,17 +67,19 @@ type OverlayState =
 const AUTO_DISMISS_MS = 6000;
 
 export default function App() {
-  const { t } = useTranslation();
   const [tunnels, setTunnels] = useState<TunnelInfo[]>([]);
   const [showEditor, setShowEditor] = useState(false);
   const [editTarget, setEditTarget] = useState<TunnelInfo | null>(null);
   const [pendingPassword, setPendingPassword] = useState<PasswordRequiredPayload | null>(null);
-  const [showSettings, setShowSettings] = useState(false);
   const [banners, setBanners] = useState<Banner[]>([]);
   const [groupOrder, setGroupOrder] = useState<string[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
-  const [theme] = useState<ThemeChoice>(readTheme);
+  const [theme, setTheme] = useState<ThemeChoice>(readTheme);
   const [view, setViewState] = useState<ViewChoice>(readView);
+  const [page, setPage] = useState<"list" | "settings">("list");
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSection>("appearance");
+  const [langChoice, setLangChoice] = useState<LangChoice>(savedLanguageChoice);
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState<StateBucket>("all");
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
@@ -331,10 +342,35 @@ export default function App() {
     setEditTarget(null);
     setShowEditor(true);
   };
-  const openSettings = () => {
+  const openSettings = (section: SettingsSection = "appearance") => {
     setOverlay(null);
-    setShowSettings(true);
+    setSettingsSection(section);
+    setPage("settings");
   };
+  const closeSettings = () => setPage("list");
+
+  const handleThemeChange = (choice: ThemeChoice) => {
+    setTheme(choice);
+    writeTheme(choice);
+    applyTheme(choice);
+  };
+
+  const selectLanguage = (choice: LangChoice) => {
+    setLangChoice(choice);
+    applyLanguage(choice).catch((e) =>
+      notify("warn", renderMsg(toMessage(e))),
+    );
+  };
+
+  // R8.8/C5: only theme, view and language are reset.
+  const handleResetDefaults = () => {
+    handleThemeChange("system");
+    handleViewChange("cards");
+    selectLanguage("auto");
+  };
+
+  const projectCount = allGroupKeys.length;
+  const connectedCount = tunnels.filter((t) => t.state.type === "Connected").length;
 
   // User clicked ✕ / Cancel on the password prompt: give up on this login
   // attempt entirely (disconnect the tunnel) rather than merely hiding the
@@ -350,23 +386,52 @@ export default function App() {
     );
   };
 
-  // Esc priority (R6.7/R8.9): overlay → editor → password prompt. The password
-  // path uses the cancel handler so the backend attempt is actually aborted.
+  // Global shortcuts (C12): Esc priority overlay → editor → password →
+  // settings; ⌘F/Ctrl+F focuses search (returning to the list first);
+  // ⌘,/Ctrl+, toggles settings.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (overlay) {
-        setOverlay(null);
-      } else if (showEditor) {
-        setShowEditor(false);
-        setEditTarget(null);
-      } else if (pendingPassword) {
-        handlePasswordCancel();
+      const mod = e.metaKey || e.ctrlKey;
+      if (e.key === "Escape") {
+        if (overlay) {
+          setOverlay(null);
+          return;
+        }
+        if (showEditor) {
+          setShowEditor(false);
+          setEditTarget(null);
+          return;
+        }
+        if (pendingPassword) {
+          handlePasswordCancel();
+          return;
+        }
+        if (page === "settings") setPage("list");
+        return;
+      }
+      if (!mod) return;
+      if (e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        if (page === "settings") setPage("list");
+        requestAnimationFrame(() => {
+          searchRef.current?.focus();
+          searchRef.current?.select();
+        });
+        return;
+      }
+      if (e.key === ",") {
+        e.preventDefault();
+        if (page === "settings") {
+          setPage("list");
+        } else {
+          setOverlay(null);
+          setPage("settings");
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [overlay, showEditor, pendingPassword, handlePasswordCancel]);
+  }, [overlay, showEditor, pendingPassword, page, handlePasswordCancel]);
 
   return (
     <div style={{
@@ -377,50 +442,13 @@ export default function App() {
       overflow: "hidden", backgroundColor: "var(--bg)", color: "var(--fg)",
       fontFamily: "system-ui, -apple-system, sans-serif",
     }}>
-      {/* Header (never scrolls) */}
-      <header style={{
-        flexShrink: 0,
-        backgroundColor: "var(--surface)", borderBottom: "1px solid var(--line)",
-        padding: "14px 24px", display: "flex", alignItems: "center",
-        justifyContent: "space-between",
-      }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <img
-            src={logoMark}
-            alt=""
-            width={26}
-            height={26}
-            draggable={false}
-            style={{ display: "block" }}
-          />
-          <span style={{ fontSize: 18, fontWeight: 600, letterSpacing: 0.2 }}>
-            {t("app.title")}
-          </span>
-          <span style={{
-            fontSize: 12, color: "var(--muted)", paddingLeft: 10,
-            borderLeft: "1px solid var(--line)", whiteSpace: "nowrap",
-          }}>
-            {t("app.tagline")}
-          </span>
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button onClick={handleExport} style={btnSecondary}>
-            {t("header.export")}
-          </button>
-          <button onClick={handleImport} style={btnSecondary}>
-            {t("header.import")}
-          </button>
-          <button onClick={handleReconnectAll} style={btnSecondary}>
-            {t("header.reconnectAll")}
-          </button>
-          <button onClick={openSettings} style={btnSecondary}>
-            ⚙ {t("header.settings")}
-          </button>
-          <button onClick={openAdd} style={btnPrimary}>
-            {t("header.add")}
-          </button>
-        </div>
-      </header>
+      <Header
+        onReconnectAll={handleReconnectAll}
+        onExport={handleExport}
+        onImport={handleImport}
+        onOpenSettings={() => openSettings()}
+        onAdd={openAdd}
+      />
 
       {/* Feedback banners: stack of error/warn (persistent, click ✕) and
           success (auto-dismiss) — newest at the bottom. */}
@@ -437,65 +465,86 @@ export default function App() {
           progress={updater.progress}
           onInstall={updater.install}
           onPostpone={updater.postpone}
-          onOpenInstallGuide={openSettings}
+          onOpenInstallGuide={() => openSettings("update")}
         />
       )}
 
-      <Toolbar
-        tunnels={tunnels}
-        query={query}
-        onQueryChange={setQuery}
-        stateFilter={stateFilter}
-        onStateFilterChange={setStateFilter}
-        selectedLabelCount={selectedLabels.length}
-        labelsOpen={overlay?.type === "labels"}
-        onToggleLabels={handleToggleLabels}
-        filtering={filtering}
-        anyExpanded={anyExpanded}
-        onExpandAll={expandAll}
-        onCollapseAll={collapseAll}
-        view={view}
-        onViewChange={handleViewChange}
-        searchRef={searchRef}
-        labelBtnRef={labelBtnRef}
-      />
+      {page === "list" && (
+        <>
+          <Toolbar
+            tunnels={tunnels}
+            query={query}
+            onQueryChange={setQuery}
+            stateFilter={stateFilter}
+            onStateFilterChange={setStateFilter}
+            selectedLabelCount={selectedLabels.length}
+            labelsOpen={overlay?.type === "labels"}
+            onToggleLabels={handleToggleLabels}
+            filtering={filtering}
+            anyExpanded={anyExpanded}
+            onExpandAll={expandAll}
+            onCollapseAll={collapseAll}
+            view={view}
+            onViewChange={handleViewChange}
+            searchRef={searchRef}
+            labelBtnRef={labelBtnRef}
+          />
 
-      {selectedLabels.length > 0 && (
-        <SelectedLabelsBar
-          labels={selectedLabelItems}
-          matchMode={matchMode}
-          onRemove={toggleSelectedLabel}
-          onToggleMode={() =>
-            setMatchMode((m) => (m === "and" ? "any" : "and"))
-          }
-          onClear={() => setSelectedLabels([])}
-        />
+          {selectedLabels.length > 0 && (
+            <SelectedLabelsBar
+              labels={selectedLabelItems}
+              matchMode={matchMode}
+              onRemove={toggleSelectedLabel}
+              onToggleMode={() =>
+                setMatchMode((m) => (m === "and" ? "any" : "and"))
+              }
+              onClear={() => setSelectedLabels([])}
+            />
+          )}
+        </>
       )}
 
       <main className="app-main">
-        <TunnelWorkspace
-          tunnels={tunnels}
-          groupOrder={groupOrder}
-          onGroupOrderChange={handleGroupOrderChange}
-          collapsedGroups={collapsedGroups}
-          onCollapsedChange={handleCollapsedChange}
-          filter={filter}
-          view={view}
-          menuTunnelId={overlay?.type === "rowMenu" ? overlay.tunnelId : null}
-          onConnect={handleConnect}
-          onDisconnect={handleDisconnect}
-          onOpenRowMenu={handleOpenRowMenu}
-          onBulk={handleBulk}
-          onAdd={openAdd}
-        />
-
-        <footer style={{
-          marginTop: 32, paddingTop: 16, borderTop: "1px solid var(--surface-3)",
-          fontSize: 12, color: "var(--faint)", lineHeight: 1.6,
-        }}>
-          {t("footer.pubkeyHint")}
-        </footer>
+        {page === "list" ? (
+          <TunnelWorkspace
+            tunnels={tunnels}
+            groupOrder={groupOrder}
+            onGroupOrderChange={handleGroupOrderChange}
+            collapsedGroups={collapsedGroups}
+            onCollapsedChange={handleCollapsedChange}
+            filter={filter}
+            view={view}
+            menuTunnelId={overlay?.type === "rowMenu" ? overlay.tunnelId : null}
+            onConnect={handleConnect}
+            onDisconnect={handleDisconnect}
+            onOpenRowMenu={handleOpenRowMenu}
+            onBulk={handleBulk}
+            onAdd={openAdd}
+          />
+        ) : (
+          <SettingsPage
+            key={settingsSection}
+            notify={notify}
+            onBack={closeSettings}
+            initialSection={settingsSection}
+            theme={theme}
+            onThemeChange={handleThemeChange}
+            view={view}
+            onViewChange={handleViewChange}
+            langChoice={langChoice}
+            onLanguageChange={selectLanguage}
+            onResetDefaults={handleResetDefaults}
+            checkForUpdates={updater.checkNow}
+            updateChecking={updater.checking}
+          />
+        )}
       </main>
+
+      <StatusBar
+        projectCount={projectCount}
+        tunnelCount={tunnels.length}
+        connectedCount={connectedCount}
+      />
 
       {overlay && (
         <FloatingLayer anchor={overlay.anchor} onClose={closeOverlay}>
@@ -547,15 +596,6 @@ export default function App() {
           onCancel={handlePasswordCancel}
         />
       )}
-
-      {showSettings && (
-        <SettingsModal
-          notify={notify}
-          onClose={() => setShowSettings(false)}
-          checkForUpdates={updater.checkNow}
-          updateChecking={updater.checking}
-        />
-      )}
     </div>
   );
 }
@@ -585,12 +625,3 @@ function Banner({ level, message, onClose }: { level: BannerLevel; message: stri
     </div>
   );
 }
-
-const btnPrimary: React.CSSProperties = {
-  padding: "7px 16px", backgroundColor: "var(--accent)", color: "var(--on-accent)",
-  border: "none", borderRadius: 6, cursor: "pointer", fontSize: 14,
-};
-const btnSecondary: React.CSSProperties = {
-  padding: "7px 16px", backgroundColor: "transparent", color: "var(--muted)",
-  border: "1px solid var(--line)", borderRadius: 6, cursor: "pointer", fontSize: 14,
-};

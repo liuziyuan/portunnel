@@ -11,6 +11,7 @@ import type { Notify } from "../App";
 import i18n, { renderMsg, toMessage } from "../i18n";
 import { normalizeLabels } from "../lib/labels";
 import LabelEditor from "./LabelEditor";
+import Overlay from "./Overlay";
 import {
   EMPTY_FORM_STATE,
   configToFormState,
@@ -627,26 +628,6 @@ function ErrorHints({
         </div>
       ))}
     </>
-  );
-}
-
-export function Overlay({ children }: { children: React.ReactNode; onClose?: () => void }) {
-  return (
-    <div
-      style={{
-        position: "fixed", inset: 0, backgroundColor: "var(--overlay)",
-        display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100,
-      }}
-    >
-      <div style={{
-        backgroundColor: "var(--surface)", borderRadius: 10, padding: 24,
-        border: "1px solid var(--line)", boxShadow: "var(--shadow-pop)",
-        minWidth: 400, maxWidth: "calc(100vw - 32px)",
-        maxHeight: "calc(100vh - 32px)",
-      }}>
-        {children}
-      </div>
-    </div>
   );
 }
 
