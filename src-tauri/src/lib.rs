@@ -1,4 +1,5 @@
 mod commands;
+mod lightweight;
 mod manager;
 mod model;
 mod parser;
@@ -13,7 +14,7 @@ use manager::TunnelManager;
 use model::TunnelConfig;
 use store::load_tunnels;
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Manager, WindowEvent,
 };
@@ -45,15 +46,25 @@ pub fn run() {
     }
     let manager = TunnelManager::new(tunnels);
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(TokioMutex::new(manager) as AppManager)
+        .manage(lightweight::LightweightMenuItem::default());
+
+    // On macOS the default menu's predefined Quit is `terminate:`, which
+    // bypasses every Tauri exit hook (including CloseRequested). Replace it
+    // with a custom menu so quitting goes through our dispatcher. On other
+    // platforms this must stay off or the window grows a menu bar.
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(build_app_menu);
+
+    builder
         .setup(|app| {
             setup_tray(app)?;
-            intercept_minimize(app);
+            setup_window_events(app);
 
             // Auto-detect tunnels already up on this machine (app leftover or a
             // manual `ssh -L` in a terminal) and reflect them as connected.
@@ -89,9 +100,21 @@ pub fn run() {
             commands::set_collapsed_groups,
             commands::rebuild_tray,
             commands::set_window_title,
+            commands::set_lightweight_mode,
+            commands::minimize_to_tray,
+            commands::quit_app,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // Dock icon click or relaunch while hidden: bring the window back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                lightweight::apply_and_notify(app, false);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = event;
+        });
 }
 
 // ─── 一次性数据迁移 ────────────────────────────────────────────────────────────
@@ -139,8 +162,98 @@ fn migrate_hops(tunnels: &mut [TunnelConfig]) -> bool {
 use commands::TrayLabels;
 use tauri::Wry;
 
+/// macOS application menu. Mirrors `tauri::menu::Menu::default` item for item,
+/// except the predefined Quit: that one is `terminate:`, which skips every
+/// Tauri exit hook, so it is replaced with a custom item routed through the
+/// single menu dispatcher. The Edit submenu must stay: WKWebView's
+/// Cmd+C/V/Z/A depend on it. The Window / Help ids must stay too, because
+/// `init_app_menu` registers those menus with NSApp by id.
+#[cfg(target_os = "macos")]
+fn build_app_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<Wry>> {
+    use tauri::menu::{
+        AboutMetadata, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
+    };
+
+    let pkg = app.package_info();
+    let name = pkg.name.clone();
+    let about = AboutMetadata {
+        name: Some(name.clone()),
+        version: Some(pkg.version.to_string()),
+        copyright: app.config().bundle.copyright.clone(),
+        authors: app.config().bundle.publisher.clone().map(|p| vec![p]),
+        ..Default::default()
+    };
+    // A fresh separator per slot: one instance cannot appear twice.
+    let sep = || PredefinedMenuItem::separator(app);
+
+    let app_sub = Submenu::with_items(
+        app,
+        &name,
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, Some(about))?,
+            &sep()?,
+            &PredefinedMenuItem::services(app, None)?,
+            &sep()?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &sep()?,
+            // NOT PredefinedMenuItem::quit(): see the doc comment above.
+            &MenuItem::with_id(
+                app,
+                "quit",
+                format!("Quit {name}"),
+                true,
+                Some("CmdOrCtrl+Shift+Q"),
+            )?,
+        ],
+    )?;
+    let file = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[&PredefinedMenuItem::close_window(app, None)?],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &sep()?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let view = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[&PredefinedMenuItem::fullscreen(app, None)?],
+    )?;
+    let window = Submenu::with_id_and_items(
+        app,
+        WINDOW_SUBMENU_ID,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &sep()?,
+            // Cmd+W → CloseRequested → lightweight mode.
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+    let help = Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[])?;
+
+    Menu::with_items(app, &[&app_sub, &file, &edit, &view, &window, &help])
+}
+
 /// Build the tray menu from the given labels. Menu item ids are stable
-/// ("show"/"quit") regardless of language — `on_menu_event`
+/// ("show"/"lightweight"/"quit") regardless of language — `on_menu_event`
 /// dispatches on ids, so language switches never touch event handling.
 /// Used both for the startup fallback (hardcoded zh, replaced by the
 /// frontend's applyLanguage moments after mount) and by rebuild_tray.
@@ -149,9 +262,25 @@ pub(crate) fn build_tray_menu(
     l: &TrayLabels,
 ) -> tauri::Result<Menu<Wry>> {
     let show_item = MenuItem::with_id(app, "show", &l.show, true, None::<&str>)?;
+    let lightweight_item = CheckMenuItem::with_id(
+        app,
+        "lightweight",
+        &l.lightweight,
+        true,
+        lightweight::is_enabled(),
+        None::<&str>,
+    )?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit", &l.quit, true, None::<&str>)?;
-    Menu::with_items(app, &[&show_item, &sep, &quit_item])
+
+    // A rebuilt menu invalidates the previous check-item handle, so always
+    // overwrite the managed slot with the new one.
+    let state = app.state::<lightweight::LightweightMenuItem>();
+    if let Ok(mut slot) = state.0.lock() {
+        *slot = Some(lightweight_item.clone());
+    }
+
+    Menu::with_items(app, &[&show_item, &lightweight_item, &sep, &quit_item])
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -160,6 +289,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     // first 1-2 seconds (adjudication A2/G4, risk R4).
     let labels = TrayLabels {
         show: "显示主窗口".into(),
+        lightweight: "轻量模式".into(),
         quit: "退出".into(),
         tooltip: "SSH 隧道管理器".into(),
     };
@@ -174,7 +304,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         .icon(icon)
         .menu(&menu)
         .tooltip(&labels.tooltip)
-        // 左键单击：切换窗口显示/隐藏
+        // Left click: toggle window visibility (and lightweight mode).
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -183,12 +313,22 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             } = event
             {
                 let app = tray.app_handle();
-                toggle_window(app);
+                lightweight::toggle_window(app);
             }
         })
-        // 右键菜单点击
+        // The single menu-event dispatcher: app-menu and tray-menu events all
+        // arrive here, so never register a second one.
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => toggle_window(app),
+            "show" => {
+                lightweight::apply_and_notify(app, false);
+            }
+            // muda flips the check item's display state before emitting the
+            // event, so the backend flag is authoritative; re-sync afterwards.
+            "lightweight" => {
+                let target = !lightweight::is_enabled();
+                lightweight::apply_and_notify(app, target);
+                lightweight::sync_check_item(app);
+            }
             "quit" => app.exit(0),
             _ => {}
         })
@@ -197,29 +337,25 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-fn toggle_window(app: &tauri::AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
-        if win.is_visible().unwrap_or(false) {
-            let _ = win.hide();
-        } else {
-            let _ = win.show();
-            let _ = win.set_focus();
-        }
-    }
-}
+// ─── Window events: close → lightweight mode, minimize → hide ─────────────────
 
-// ─── 最小化 → 隐藏到托盘 ──────────────────────────────────────────────────────
-
-fn intercept_minimize(app: &tauri::App) {
+fn setup_window_events(app: &tauri::App) {
     let Some(win) = app.get_webview_window("main") else {
         return;
     };
     let win_clone = win.clone();
-    win.on_window_event(move |event| {
+    let handle = app.handle().clone();
+    win.on_window_event(move |event| match event {
+        // The close button and Cmd+W (close_window) both land here. Preventing
+        // the close and entering lightweight mode keeps the webview alive.
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            lightweight::apply_and_notify(&handle, true);
+        }
         // Focused(false) fires when the window loses focus, which includes
         // minimize. We check is_minimized() after a short delay to distinguish
         // minimize from a plain focus-switch.
-        if let WindowEvent::Focused(false) = event {
+        WindowEvent::Focused(false) => {
             let w = win_clone.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -228,6 +364,7 @@ fn intercept_minimize(app: &tauri::App) {
                 }
             });
         }
+        _ => {}
     });
 }
 

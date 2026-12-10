@@ -413,6 +413,8 @@ pub enum Msg {
     TrayMissing,
     TrayUpdateFailed { detail: String },
     MainWindowMissing,
+    /// Lightweight-mode transitions (hide / show / app-bar icon) failed.
+    LightweightFailed { detail: String },
     SetTitleFailed { detail: String },
 }
 

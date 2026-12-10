@@ -52,6 +52,22 @@ export const disconnectTunnel = (id: string): Promise<void> =>
 export const reconnectTunnel = (id: string): Promise<void> =>
   invoke("reconnect_tunnel", { id });
 
+// ─── Window / app lifecycle ───────────────────────────────────────────────────
+
+/** Hide the window and drop the app-bar icon; tunnels keep running. */
+export const enterLightweightMode = (): Promise<void> =>
+  invoke("set_lightweight_mode", { enabled: true });
+
+/** Restore the app-bar icon and reveal the window. */
+export const leaveLightweightMode = (): Promise<void> =>
+  invoke("set_lightweight_mode", { enabled: false });
+
+/** Hide the window into the tray, keeping the app-bar icon. */
+export const minimizeToTray = (): Promise<void> => invoke("minimize_to_tray");
+
+/** Exit the app; this is the only frontend-driven quit path. */
+export const quitApp = (): Promise<void> => invoke("quit_app");
+
 // ─── Password ─────────────────────────────────────────────────────────────────
 
 export const submitPassword = (

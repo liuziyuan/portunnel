@@ -155,6 +155,7 @@ export type Msg =
   | { code: "trayMissing" }
   | { code: "trayUpdateFailed"; params: { detail: string } }
   | { code: "mainWindowMissing" }
+  | { code: "lightweightFailed"; params: { detail: string } }
   | { code: "setTitleFailed"; params: { detail: string } };
 
 /**

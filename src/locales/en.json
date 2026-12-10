@@ -230,13 +230,15 @@
     "cancelConnectFailed": "Failed to cancel the connection: {{detail}}",
     "bulkFailed": "Bulk action partially failed: {{failed}}/{{total}} failed ({{detail}})",
     "versionFailed": "Failed to read the app version",
-    "dataDirFailed": "Failed to read the data directory"
+    "dataDirFailed": "Failed to read the data directory",
+    "quitHint": "To avoid accidental quits, use {{shortcut}} or the tray menu's \"Quit\" to exit."
   },
   "dialog": {
     "tunnelFilter": "SSH tunnel config"
   },
   "tray": {
     "show": "Show main window",
+    "lightweight": "Lightweight mode",
     "quit": "Quit"
   },
   "settings": {
@@ -250,8 +252,20 @@
     "navAppearance": "Appearance",
     "navList": "List",
     "navLanguage": "Language & region",
+    "navShortcuts": "Shortcuts & window",
     "navUpdate": "Updates",
     "navAdvanced": "Advanced",
+    "shortcutsTitle": "Keyboard shortcuts",
+    "shortcuts": {
+      "lightweight": "Enter lightweight mode (same as the close button)",
+      "quit": "Quit",
+      "newTunnel": "New tunnel",
+      "search": "Focus search box",
+      "settings": "Open/close settings",
+      "minimize": "Minimize to tray (app-bar icon stays)",
+      "closeDialog": "Close the current dialog (cancelling the password prompt disconnects)"
+    },
+    "closeBehaviorNote": "Closing the window just hides it and enters lightweight mode (no app-bar icon, tray only); tunnels keep running. To quit, use {{quit}} or the tray menu.",
     "themeTitle": "Theme",
     "themeSystem": "Follow system",
     "themeLight": "Light",
@@ -392,6 +406,7 @@
     "trayMissing": "System tray not found",
     "trayUpdateFailed": "Failed to update the tray: {{detail}}",
     "mainWindowMissing": "Main window not found",
+    "lightweightFailed": "Failed to switch lightweight mode: {{detail}}",
     "setTitleFailed": "Failed to set the window title: {{detail}}"
   }
 }

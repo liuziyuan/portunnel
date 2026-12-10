@@ -115,6 +115,7 @@ export async function applyLanguage(choice: LangChoice): Promise<void> {
   await invoke("rebuild_tray", {
     labels: {
       show: i18next.t("tray.show"),
+      lightweight: i18next.t("tray.lightweight"),
       quit: i18next.t("tray.quit"),
       tooltip,
     },

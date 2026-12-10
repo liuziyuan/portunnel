@@ -10,12 +10,14 @@ import AdvancedSection from "./AdvancedSection";
 import AppearanceSection from "./AppearanceSection";
 import LanguageSection from "./LanguageSection";
 import ListSection from "./ListSection";
+import ShortcutsSection from "./ShortcutsSection";
 import UpdateSection from "./UpdateSection";
 
 export type SettingsSection =
   | "appearance"
   | "list"
   | "language"
+  | "shortcuts"
   | "update"
   | "advanced";
 
@@ -38,6 +40,7 @@ const NAV: Array<{ key: SettingsSection; label: string }> = [
   { key: "appearance", label: "settings.navAppearance" },
   { key: "list", label: "settings.navList" },
   { key: "language", label: "settings.navLanguage" },
+  { key: "shortcuts", label: "settings.navShortcuts" },
   { key: "update", label: "settings.navUpdate" },
   { key: "advanced", label: "settings.navAdvanced" },
 ];
@@ -117,6 +120,7 @@ export default function SettingsPage({
               onChange={onLanguageChange}
             />
           )}
+          {section === "shortcuts" && <ShortcutsSection />}
           {section === "update" && (
             <UpdateSection
               notify={notify}

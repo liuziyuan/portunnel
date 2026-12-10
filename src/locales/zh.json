@@ -230,13 +230,15 @@
     "cancelConnectFailed": "取消连接失败：{{detail}}",
     "bulkFailed": "批量操作部分失败：{{failed}}/{{total}} 条失败（{{detail}}）",
     "versionFailed": "读取应用版本号失败",
-    "dataDirFailed": "读取数据目录失败"
+    "dataDirFailed": "读取数据目录失败",
+    "quitHint": "为防止误触，退出请使用 {{shortcut}} 或托盘菜单的「退出」。"
   },
   "dialog": {
     "tunnelFilter": "SSH 隧道配置"
   },
   "tray": {
     "show": "显示主窗口",
+    "lightweight": "轻量模式",
     "quit": "退出"
   },
   "settings": {
@@ -250,8 +252,20 @@
     "navAppearance": "外观",
     "navList": "列表",
     "navLanguage": "语言与区域",
+    "navShortcuts": "快捷键与窗口",
     "navUpdate": "更新",
     "navAdvanced": "高级",
+    "shortcutsTitle": "键盘快捷键",
+    "shortcuts": {
+      "lightweight": "进入轻量模式（等同点击关闭按钮）",
+      "quit": "退出应用",
+      "newTunnel": "新增隧道",
+      "search": "聚焦搜索框",
+      "settings": "打开/关闭设置",
+      "minimize": "最小化到托盘（保留应用栏图标）",
+      "closeDialog": "关闭当前弹窗（密码弹窗取消会断开连接）"
+    },
+    "closeBehaviorNote": "点击关闭按钮只会隐藏窗口并进入轻量模式（应用栏不再显示，仅保留托盘图标），隧道继续运行；退出请使用 {{quit}} 或托盘菜单。",
     "themeTitle": "主题",
     "themeSystem": "跟随系统",
     "themeLight": "明亮",
@@ -392,6 +406,7 @@
     "trayMissing": "未找到系统托盘",
     "trayUpdateFailed": "更新托盘失败：{{detail}}",
     "mainWindowMissing": "未找到主窗口",
+    "lightweightFailed": "切换轻量模式失败：{{detail}}",
     "setTitleFailed": "设置窗口标题失败：{{detail}}"
   }
 }

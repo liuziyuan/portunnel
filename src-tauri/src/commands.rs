@@ -2,8 +2,9 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use tokio::sync::Mutex as TokioMutex;
 
-use crate::model::{normalize_labels, Msg, TunnelConfig, TunnelInfo, TunnelState};
+use crate::lightweight;
 use crate::manager::TunnelManager;
+use crate::model::{normalize_labels, Msg, TunnelConfig, TunnelInfo, TunnelState};
 use crate::parser::parse_ssh_command;
 use crate::probe::{self, PortStatus};
 use crate::store;
@@ -380,11 +381,12 @@ pub async fn delete_saved_password(
 
 /// Labels for the tray menu and tooltip, supplied by the frontend in the
 /// user's language (D3: the backend never knows about languages). Menu item
-/// ids stay "show"/"quit" — the event dispatch matches on ids.
+/// ids stay "show"/"lightweight"/"quit" — the event dispatch matches on ids.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrayLabels {
     pub show: String,
+    pub lightweight: String,
     pub quit: String,
     pub tooltip: String,
 }
@@ -421,4 +423,36 @@ pub async fn set_window_title(title: String, app: tauri::AppHandle) -> Result<()
     win.set_title(&title).map_err(|e| Msg::SetTitleFailed {
         detail: e.to_string(),
     })
+}
+
+// ─── Window lifecycle: lightweight mode / tray / quit ────────────────────────
+
+/// Enter (`true`) or leave (`false`) lightweight mode. Synchronous commands run
+/// on the main thread, which keeps the transition order deterministic.
+#[tauri::command]
+pub fn set_lightweight_mode(enabled: bool, app: tauri::AppHandle) -> Result<(), Msg> {
+    if enabled {
+        lightweight::apply(&app, true)
+    } else {
+        // Reveal only when hidden; a visible window must keep its focus (D5).
+        lightweight::ensure_visible(&app)
+    }
+}
+
+/// Minimize to tray: the existing Focused(false) handler hides the window a
+/// moment later, keeping the app-bar icon (unlike lightweight mode).
+#[tauri::command]
+pub fn minimize_to_tray(app: tauri::AppHandle) -> Result<(), Msg> {
+    use tauri::Manager;
+    let win = app
+        .get_webview_window("main")
+        .ok_or(Msg::MainWindowMissing)?;
+    win.minimize().map_err(|e| Msg::CommandFailed {
+        detail: e.to_string(),
+    })
+}
+
+#[tauri::command]
+pub fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
 }

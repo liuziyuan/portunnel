@@ -74,15 +74,17 @@ Then open it normally by double-clicking. You won't be prompted again.
    ```
    The app parses the listen port, target, jump host, and so on. You can also fill in a project name and environment tag.
 2. **Connect**: click "Connect" on the tunnel's row; the status light turns green when it's up. If the jump host (or the second-layer target host) needs a password, a dialog asks for it; clicking "Cancel" gives up on this connect attempt and disconnects immediately, rather than leaving a zombie stuck on yellow.
-3. **Disconnect / reconnect**: use the matching buttons; disconnecting during the yellow "connecting" phase also takes effect immediately; "🔄 Reconnect all" in the top right is handy for batch reconnects after switching networks / VPN.
-4. **Keep alive in the background**: minimizing hides the window to the system tray and keeps tunnels connected; click the tray icon to bring the window back; the tray menu offers "Reconnect all" and "Quit".
+3. **Disconnect / reconnect**: use the matching buttons; disconnecting during the yellow "connecting" phase also takes effect immediately.
+4. **Keep alive in the background**: minimizing hides the window to the system tray and keeps tunnels connected; clicking the close button (or ⌘W) hides the window and enters lightweight mode (no app-bar icon, tray only), and tunnels keep running. Click the tray icon or "Show main window" to bring the window back.
 5. **Pre-existing tunnels**: if a port is already occupied by a tunnel you started manually in a terminal, the app recognizes it and shows it as connected — no conflict.
-6. **Error notices**: any failed operation (connect, save, delete, password auth, etc.) pops a red persistent notice bar at the top, closed manually with ✕, so you never miss it; success notices auto-dismiss after a few seconds.
+6. **Error notices**: any failed operation (connect, save, delete, password auth, etc.) pops a red persistent notice bar at the top, closed manually with ✕, so you never miss it; success / info notices auto-dismiss after a few seconds.
 
 ### Exit behavior
 
-- **Minimize / losing focus** → hides to the tray; **tunnels keep running**.
-- **Tray "Quit" / closing the window / Cmd+Q** → the process exits and **tunnels created inside the app close with it** (tunnels you started manually in other terminals are unaffected).
+- **Minimize / losing focus** → hides to the tray; **tunnels keep running**, app-bar icon stays.
+- **Close button / ⌘W** → enters lightweight mode: the window hides and the app-bar icon disappears, leaving only the tray icon; **tunnels keep running**.
+- **Tray "Quit" / ⇧⌘Q** → the process exits and **tunnels created inside the app close with it** (tunnels you started manually in other terminals are unaffected).
+- **⌘Q** does not quit; it shows a hint to use ⇧⌘Q (accidental-quit protection).
 
 ## Building from source (developers)
 

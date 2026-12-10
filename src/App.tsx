@@ -5,7 +5,8 @@ import {
   exportTunnels, importTunnels, pickExportPath, pickImportPath,
   getGroupOrder, setGroupOrder as setGroupOrderAPI,
   getCollapsedGroups, setCollapsedGroups as setCollapsedGroupsAPI,
-  getStartupWarning,
+  getStartupWarning, enterLightweightMode, leaveLightweightMode,
+  minimizeToTray, quitApp,
 } from "./api";
 import type { PasswordRequiredPayload, NoticePayload } from "./api";
 import type { TunnelInfo } from "./types";
@@ -17,6 +18,10 @@ import i18n, {
   type LangChoice,
 } from "./i18n";
 import { useUpdater } from "./updater";
+import {
+  formatShortcut, matchShortcut, shortcutsFor,
+  type ShortcutAction,
+} from "./shortcuts";
 import Header from "./components/Header";
 import StatusBar from "./components/StatusBar";
 import Toolbar from "./components/Toolbar";
@@ -50,9 +55,9 @@ import {
 
 // ─── Banner (toast) feedback ───────────────────────────────────────────────────
 // error / warn banners are persistent — the user must click ✕ to dismiss them.
-// success banners auto-dismiss after a few seconds. Multiple banners stack
-// instead of overwriting each other, so no error goes unnoticed.
-export type BannerLevel = NoticePayload["level"];
+// success / info banners auto-dismiss after a few seconds. Multiple banners
+// stack instead of overwriting each other, so no error goes unnoticed.
+export type BannerLevel = NoticePayload["level"] | "info";
 interface Banner {
   id: number;
   level: BannerLevel;
@@ -106,7 +111,7 @@ export default function App() {
   const notify: Notify = useCallback((level, message) => {
     const id = ++bannerIdRef.current;
     setBanners((prev) => [...prev, { id, level, message }]);
-    if (level === "success") {
+    if (level === "success" || level === "info") {
       setTimeout(() => dismissBanner(id), AUTO_DISMISS_MS);
     }
   }, [dismissBanner]);
@@ -173,6 +178,12 @@ export default function App() {
     const unPw = onPasswordRequired((payload) => {
       setOverlay(null);
       setPendingPassword(payload);
+      // D5: a prompt that arrives while lightweight mode is on would sit in a
+      // hidden window for up to 5 minutes. Bring the window back so the user
+      // can answer it (idempotent with the backend's own ensure_visible pass).
+      leaveLightweightMode().catch((e) =>
+        notify("error", renderMsg(toMessage(e)))
+      );
     });
 
     const unNotice = onNotice(({ level, message }) => {
@@ -390,52 +401,82 @@ export default function App() {
     );
   };
 
-  // Global shortcuts (C12): Esc priority overlay → editor → password →
-  // settings; ⌘F/Ctrl+F focuses search (returning to the list first);
-  // ⌘,/Ctrl+, toggles settings.
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (e.key === "Escape") {
-        if (overlay) {
-          setOverlay(null);
-          return;
-        }
-        if (showEditor) {
-          setShowEditor(false);
-          setEditTarget(null);
-          return;
-        }
-        if (pendingPassword) {
-          handlePasswordCancel();
-          return;
-        }
-        if (page === "settings") setPage("list");
-        return;
-      }
-      if (!mod) return;
-      if (e.key.toLowerCase() === "f") {
-        e.preventDefault();
+  // Global shortcuts (C12 + lightweight mode): one window-level keydown
+  // listener dispatches the action mapped by shortcuts.ts. The latest state
+  // and dispatch are read through a ref so the listener never sees stale
+  // dialog/page state.
+  //
+  // Esc priority (current main semantics): overlay → editor → password
+  // (cancel = disconnect) → settings. FloatingLayer/MoreMenu already close
+  // themselves from a capture-phase Esc handler, so this branch only runs for
+  // the remaining surfaces.
+  const dialogOpen = showEditor || pendingPassword !== null;
+
+  const dispatchShortcut = useCallback((action: ShortcutAction) => {
+    switch (action) {
+      case "lightweight":
+        enterLightweightMode().catch((e) =>
+          notify("error", renderMsg(toMessage(e)))
+        );
+        break;
+      case "quit":
+        quitApp().catch((e) => notify("error", renderMsg(toMessage(e))));
+        break;
+      case "minimize":
+        minimizeToTray().catch((e) => notify("error", renderMsg(toMessage(e))));
+        break;
+      case "quitHint":
+        notify("info", i18n.t("banner.quitHint", {
+          shortcut: formatShortcut(shortcutsFor("quit")[0]),
+        }));
+        break;
+      // Dialog-gated actions: lightweight / quit / minimize / Esc still work
+      // while a dialog is open; everything below does not.
+      case "newTunnel":
+        if (dialogOpen) break;
+        openAdd();
+        break;
+      case "search":
+        if (dialogOpen) break;
         if (page === "settings") setPage("list");
         requestAnimationFrame(() => {
           searchRef.current?.focus();
           searchRef.current?.select();
         });
-        return;
-      }
-      if (e.key === ",") {
-        e.preventDefault();
+        break;
+      case "settings":
+        if (dialogOpen) break;
         if (page === "settings") {
           setPage("list");
         } else {
-          setOverlay(null);
-          setPage("settings");
+          openSettings();
         }
-      }
+        break;
+      case "closeDialog":
+        if (overlay) { setOverlay(null); break; }
+        if (showEditor) { setShowEditor(false); setEditTarget(null); break; }
+        if (pendingPassword) { handlePasswordCancel(); break; }
+        if (page === "settings") setPage("list");
+        break;
+    }
+  }, [
+    dialogOpen, overlay, page, pendingPassword, showEditor, notify,
+    handlePasswordCancel,
+  ]);
+
+  const dispatchRef = useRef(dispatchShortcut);
+  useEffect(() => { dispatchRef.current = dispatchShortcut; });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const action = matchShortcut(e, e.target);
+      if (!action) return;
+      e.preventDefault();
+      dispatchRef.current(action);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [overlay, showEditor, pendingPassword, page, handlePasswordCancel]);
+  }, []);
 
   return (
     <div style={{
@@ -611,6 +652,7 @@ const BANNER_STYLE: Record<BannerLevel, { bg: string; border: string; fg: string
   error:   { bg: "var(--danger-soft)", border: "var(--danger)", fg: "var(--danger)", icon: "⛔" },
   warn:    { bg: "var(--warn-soft)", border: "var(--warn)", fg: "var(--warn)", icon: "⚠" },
   success: { bg: "var(--ok-soft)", border: "var(--ok)", fg: "var(--ok)", icon: "✅" },
+  info:    { bg: "var(--accent-soft)", border: "var(--accent)", fg: "var(--accent)", icon: "ℹ" },
 };
 
 function Banner({ level, message, onClose }: { level: BannerLevel; message: string; onClose: () => void }) {
