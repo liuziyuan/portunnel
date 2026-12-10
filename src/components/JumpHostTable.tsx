@@ -9,20 +9,22 @@ interface Props {
   usageById: Map<string, number>;
   /** Host whose ⋯ menu is currently open, for aria-expanded. */
   menuHostId: string | null;
+  onEdit: (host: JumpHost) => void;
   onOpenRowMenu: (host: JumpHost, anchor: DOMRect) => void;
 }
 
 /**
  * Jump host library table. The usage column is always shown (0 included) and
- * exposes the affected tunnel list through its tooltip; the row ⋯ menu keeps
- * delete disabled while any tunnel still references the host. Usage is
- * computed live, never persisted.
+ * exposes the affected tunnel list through its tooltip; edit stays inline and
+ * the row ⋯ menu holds delete, disabled while any tunnel still references the
+ * host. Usage is computed live, never persisted.
  */
 export default function JumpHostTable({
   jumpHosts,
   tunnels,
   usageById,
   menuHostId,
+  onEdit,
   onOpenRowMenu,
 }: Props) {
   const { t } = useTranslation();
@@ -92,6 +94,13 @@ export default function JumpHostTable({
                 </span>
               </td>
               <td className="jh-col-actions">
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => onEdit(host)}
+                >
+                  {t("action.edit")}
+                </button>
                 <button
                   type="button"
                   className="icon-btn icon-btn--sm"

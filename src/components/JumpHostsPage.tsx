@@ -8,6 +8,7 @@ interface Props {
   tunnels: TunnelInfo[];
   usageById: Map<string, number>;
   menuHostId: string | null;
+  onEdit: (host: JumpHost) => void;
   onOpenRowMenu: (host: JumpHost, anchor: DOMRect) => void;
   onAdd: () => void;
 }
@@ -18,6 +19,7 @@ export default function JumpHostsPage({
   tunnels,
   usageById,
   menuHostId,
+  onEdit,
   onOpenRowMenu,
   onAdd,
 }: Props) {
@@ -47,6 +49,7 @@ export default function JumpHostsPage({
             tunnels={tunnels}
             usageById={usageById}
             menuHostId={menuHostId}
+            onEdit={onEdit}
             onOpenRowMenu={onOpenRowMenu}
           />
         )}

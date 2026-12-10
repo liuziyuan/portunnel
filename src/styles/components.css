@@ -1262,7 +1262,7 @@
 }
 
 .jh-col-actions {
-  width: 64px;
+  width: 120px;
 }
 
 .jump-host-table__alias {
@@ -1306,14 +1306,15 @@
   font-weight: 600;
 }
 
-/* Row actions are a single ⋯ trigger, matching the tunnel list. */
+/* Edit stays inline as the primary action; ⋯ holds delete, like the tunnel
+   list's primary action + overflow menu. */
 .jh-col-actions {
   white-space: nowrap;
   text-align: right;
 }
 
 .jh-col-actions .icon-btn {
-  margin-left: 2px;
+  margin-left: 6px;
 }
 
 /* ── Jump host editor / delete dialog ─────────────────────────────────── */
@@ -1573,6 +1574,16 @@
 @media (max-width: 1120px) {
   .app-main {
     padding: 12px 16px 20px;
+  }
+
+  /* Match the compact gutter used by .app-main / business pages so the
+     toolbar and the page content share the same left/right edges. */
+  .toolbar {
+    padding: 10px 16px;
+  }
+
+  .selected-labels {
+    padding: 7px 16px;
   }
 
   .tunnel-table th,

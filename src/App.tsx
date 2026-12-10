@@ -660,6 +660,7 @@ export default function App() {
                 menuHostId={
                   overlay?.type === "jumpHostRowMenu" ? overlay.hostId : null
                 }
+                onEdit={(host) => setJumpHostEditor({ mode: "edit", host })}
                 onOpenRowMenu={(host, anchor) =>
                   handleOpenJumpHostRowMenu(host.id, anchor)
                 }
@@ -731,9 +732,6 @@ export default function App() {
                   key={host.id}
                   host={host}
                   usage={jumpHostUsage.get(host.id) ?? 0}
-                  onEdit={(target) =>
-                    setJumpHostEditor({ mode: "edit", host: target })
-                  }
                   onDelete={(target) => setDeleteJumpHostTarget(target)}
                   onClose={closeOverlay}
                 />
