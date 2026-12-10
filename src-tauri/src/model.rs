@@ -1,4 +1,5 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use uuid::Uuid;
 
 /// One SSH hop: the machine we connect through (or, for the last hop, the
 /// machine we log into and forward from).
@@ -40,6 +41,72 @@ pub struct TunnelConfig {
     /// User-defined labels. Absent in files written by older versions → empty.
     #[serde(default)]
     pub labels: Vec<String>,
+    /// Link to a jump host in the library. Absent means no link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jump_host_id: Option<String>,
+    /// True when the user explicitly chose manual entry; such tunnels are
+    /// never adopted by the automatic migration.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub jump_host_manual: bool,
+    /// True when `identity_file` is a per-tunnel override rather than the
+    /// materialized default of the linked jump host.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub identity_override: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+/// A reusable jump host. Persisted in `jump_hosts.json`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct JumpHost {
+    pub id: String,
+    pub alias: String,
+    pub user: String,
+    /// Bare address; IPv6 without brackets (may contain ':').
+    pub host: String,
+    pub port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// User-supplied jump host form values. The id is server-generated.
+#[derive(Debug, Clone, Deserialize)]
+pub struct JumpHostInput {
+    pub alias: String,
+    pub user: String,
+    pub host: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+    #[serde(default)]
+    pub identity_file: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+pub fn default_port() -> u16 {
+    22
+}
+
+#[derive(Debug, Serialize)]
+pub struct JumpHostSaveResult {
+    pub host: JumpHost,
+    pub affected_tunnels: usize,
+    pub warnings: Vec<Msg>,
+}
+
+/// Jump-link metadata sent by the frontend when creating/updating a tunnel.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct TunnelJumpLink {
+    #[serde(default)]
+    pub jump_host_id: Option<String>,
+    #[serde(default)]
+    pub manual: bool,
+    #[serde(default)]
+    pub identity_override: bool,
 }
 
 pub const MAX_LABELS: usize = 8;
@@ -67,6 +134,275 @@ pub fn normalize_labels(raw: &[String]) -> Vec<String> {
         }
     }
     out
+}
+
+pub const MAX_JUMP_HOST_ALIAS_CHARS: usize = 32;
+pub const MAX_JUMP_HOST_NOTE_CHARS: usize = 200;
+
+/// Trim text fields and turn blank optional values into `None`. Port is
+/// validated separately (0 is rejected, not defaulted here).
+pub fn normalize_jump_host_input(input: JumpHostInput) -> JumpHostInput {
+    fn optional(value: Option<String>) -> Option<String> {
+        value.map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    }
+    JumpHostInput {
+        alias: input.alias.trim().to_string(),
+        user: input.user.trim().to_string(),
+        host: input.host.trim().to_string(),
+        port: input.port,
+        identity_file: optional(input.identity_file),
+        note: optional(input.note),
+    }
+}
+
+fn contains_forbidden_quote_backslash(value: &str) -> bool {
+    value.contains('\'') || value.contains('"') || value.contains('\\')
+}
+
+/// Validate a normalized (or raw) jump host input. Rule order is fixed:
+/// alias → user → host → port → identity → note; the first error is returned.
+/// `self_id` excludes the entry being edited from the alias uniqueness check.
+pub fn validate_jump_host(
+    input: &JumpHostInput,
+    existing: &[JumpHost],
+    self_id: Option<&str>,
+) -> Result<(), Msg> {
+    let alias = input.alias.trim();
+    if alias.is_empty() {
+        return Err(Msg::JumpHostAliasRequired);
+    }
+    if alias.chars().count() > MAX_JUMP_HOST_ALIAS_CHARS {
+        return Err(Msg::JumpHostAliasTooLong {
+            max: MAX_JUMP_HOST_ALIAS_CHARS,
+        });
+    }
+    let alias_lower = alias.to_lowercase();
+    if existing.iter().any(|h| {
+        Some(h.id.as_str()) != self_id && h.alias.to_lowercase() == alias_lower
+    }) {
+        return Err(Msg::JumpHostAliasDuplicate {
+            alias: alias.to_string(),
+        });
+    }
+
+    let user = input.user.trim();
+    if user.is_empty() {
+        return Err(Msg::JumpHostUserRequired);
+    }
+    if user.chars().any(char::is_whitespace) {
+        return Err(Msg::JumpHostUserNoSpaces);
+    }
+    if contains_forbidden_quote_backslash(user) {
+        return Err(Msg::JumpHostUserForbiddenChars);
+    }
+
+    let host = input.host.trim();
+    if host.is_empty() {
+        return Err(Msg::JumpHostHostRequired);
+    }
+    if host.chars().any(char::is_whitespace) {
+        return Err(Msg::JumpHostHostNoSpaces);
+    }
+    if host.contains('@') {
+        return Err(Msg::JumpHostHostNoAtSign);
+    }
+    if host.contains('[') || host.contains(']') {
+        return Err(Msg::JumpHostHostNoBrackets);
+    }
+    if contains_forbidden_quote_backslash(host) {
+        return Err(Msg::JumpHostHostForbiddenChars);
+    }
+
+    if input.port == 0 {
+        return Err(Msg::JumpHostPortInvalid);
+    }
+
+    if let Some(identity) = &input.identity_file {
+        if contains_forbidden_quote_backslash(identity.trim()) {
+            return Err(Msg::JumpHostIdentityForbiddenChars);
+        }
+    }
+
+    if let Some(note) = &input.note {
+        if note.trim().chars().count() > MAX_JUMP_HOST_NOTE_CHARS {
+            return Err(Msg::JumpHostNoteTooLong {
+                max: MAX_JUMP_HOST_NOTE_CHARS,
+            });
+        }
+    }
+
+    Ok(())
+}
+
+/// Generate a unique alias for automatic migration/import. `base` is usually
+/// `user@host`. Truncates to 32 code points and appends `-2`, `-3`, ... on a
+/// case-insensitive conflict, trimming the base so the suffix fits. Entries
+/// with `self_id` are excluded from the comparison.
+pub fn unique_alias(base: &str, existing: &[JumpHost], self_id: Option<&str>) -> String {
+    let base = base.trim();
+    let base = if base.is_empty() { "jump" } else { base };
+    let truncated: String = base.chars().take(MAX_JUMP_HOST_ALIAS_CHARS).collect();
+    let taken = |candidate: &str| {
+        let lower = candidate.to_lowercase();
+        existing
+            .iter()
+            .any(|h| Some(h.id.as_str()) != self_id && h.alias.to_lowercase() == lower)
+    };
+    if !taken(&truncated) {
+        return truncated;
+    }
+    for n in 2usize.. {
+        let suffix = format!("-{n}");
+        let suffix_len = suffix.chars().count();
+        let keep = MAX_JUMP_HOST_ALIAS_CHARS.saturating_sub(suffix_len);
+        let head: String = truncated.chars().take(keep).collect();
+        let candidate = format!("{head}{suffix}");
+        if !taken(&candidate) {
+            return candidate;
+        }
+    }
+    unreachable!("the suffix loop always finds a free alias")
+}
+
+/// Number of tunnels that reference `host_id` without being explicit manual
+/// entries. Computed on demand; never persisted.
+pub fn jump_host_reference_count(tunnels: &[TunnelConfig], host_id: &str) -> usize {
+    tunnels
+        .iter()
+        .filter(|t| {
+            !t.jump_host_manual && t.jump_host_id.as_deref() == Some(host_id)
+        })
+        .count()
+}
+
+/// Materialize a jump host snapshot into one tunnel. The connection layer
+/// keeps reading only `TunnelConfig`, so `user/host/port`, `hops[0]` and the
+/// inherited identity file must be copied here.
+pub fn apply_jump_host_snapshot(cfg: &mut TunnelConfig, host: &JumpHost) {
+    cfg.ensure_hops();
+    cfg.jump_user = host.user.clone();
+    cfg.jump_host = host.host.clone();
+    cfg.jump_port = host.port;
+    let hop = Hop {
+        user: host.user.clone(),
+        host: host.host.clone(),
+        port: host.port,
+    };
+    if let Some(first) = cfg.hops.first_mut() {
+        *first = hop;
+    } else {
+        cfg.hops.push(hop);
+    }
+    if !cfg.identity_override {
+        cfg.identity_file = host.identity_file.clone();
+    }
+    cfg.jump_host_id = Some(host.id.clone());
+    cfg.jump_host_manual = false;
+}
+
+/// Update every tunnel that references `host`, returning the affected count.
+/// Does not touch running handles: new parameters apply on the next
+/// start/reconnect only.
+pub fn sync_tunnels_for_jump_host(
+    tunnels: &mut [TunnelConfig],
+    host: &JumpHost,
+) -> usize {
+    let mut affected = 0;
+    for cfg in tunnels.iter_mut() {
+        if !cfg.jump_host_manual && cfg.jump_host_id.as_deref() == Some(host.id.as_str()) {
+            apply_jump_host_snapshot(cfg, host);
+            affected += 1;
+        }
+    }
+    affected
+}
+
+/// Adopt one inline tunnel into the host library (B7.1), mutating both sides.
+/// Returns whether anything changed. Used by startup reconciliation and by
+/// v1 import planning.
+pub fn adopt_inline_jump_host(tunnels: &mut [TunnelConfig], hosts: &mut Vec<JumpHost>) -> bool {
+    let mut changed = false;
+    for cfg in tunnels.iter_mut() {
+        // Step 1: explicit manual wins; clear a corrupt stale id.
+        if cfg.jump_host_manual {
+            if cfg.jump_host_id.is_some() {
+                cfg.jump_host_id = None;
+                changed = true;
+            }
+            continue;
+        }
+        // Step 2: linked tunnels are kept, or cleared when dangling.
+        if let Some(id) = cfg.jump_host_id.clone() {
+            if hosts.iter().any(|h| h.id == id) {
+                continue;
+            }
+            cfg.jump_host_id = None;
+            cfg.jump_host_manual = true;
+            changed = true;
+            continue;
+        }
+        // Step 3: candidate for adoption.
+        let Some(first) = cfg.first_hop() else {
+            continue;
+        };
+        let matched = hosts.iter().position(|h| {
+            h.user == first.user && h.host == first.host && h.port == first.port
+        });
+        match matched {
+            Some(host_idx) => {
+                let tunnel_identity = cfg.identity_file.clone();
+                let host_identity = hosts[host_idx].identity_file.clone();
+                let (final_identity, override_flag) = match (tunnel_identity, host_identity) {
+                    (Some(t), Some(h)) if t == h => (Some(t), false),
+                    (Some(t), Some(_)) => (Some(t), true),
+                    (Some(t), None) => {
+                        // The tunnel's own key becomes the host default.
+                        hosts[host_idx].identity_file = Some(t.clone());
+                        (Some(t), false)
+                    }
+                    (None, Some(h)) => (Some(h), false),
+                    (None, None) => (None, false),
+                };
+                cfg.jump_host_id = Some(hosts[host_idx].id.clone());
+                cfg.jump_host_manual = false;
+                cfg.identity_override = override_flag;
+                cfg.identity_file = final_identity;
+                changed = true;
+            }
+            None => {
+                let base = if first.user.is_empty() {
+                    first.host.clone()
+                } else {
+                    format!("{}@{}", first.user, first.host)
+                };
+                let host = JumpHost {
+                    id: Uuid::new_v4().to_string(),
+                    alias: unique_alias(&base, hosts, None),
+                    user: first.user.clone(),
+                    host: first.host.clone(),
+                    port: first.port,
+                    identity_file: cfg.identity_file.clone(),
+                    note: None,
+                };
+                let host_id = host.id.clone();
+                hosts.push(host);
+                cfg.jump_host_id = Some(host_id);
+                cfg.jump_host_manual = false;
+                cfg.identity_override = false;
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+/// Startup reconciliation: clear dangling links (sticking them as manual) and
+/// adopt inline tunnels. Idempotent: a second call returns false.
+pub fn reconcile_jump_hosts(
+    tunnels: &mut [TunnelConfig],
+    hosts: &mut Vec<JumpHost>,
+) -> bool {
+    adopt_inline_jump_host(tunnels, hosts)
 }
 
 impl TunnelConfig {
@@ -390,6 +726,27 @@ pub enum Msg {
     /// boundary; the frontend also maps non-JSON errors onto this code.
     CommandFailed { detail: String },
 
+    // ── Jump host library (model.rs / commands.rs / lib.rs) ──
+    JumpHostAliasRequired,
+    JumpHostAliasTooLong { max: usize },
+    JumpHostAliasDuplicate { alias: String },
+    JumpHostUserRequired,
+    JumpHostUserNoSpaces,
+    JumpHostUserForbiddenChars,
+    JumpHostHostRequired,
+    JumpHostHostNoSpaces,
+    JumpHostHostNoAtSign,
+    JumpHostHostNoBrackets,
+    JumpHostHostForbiddenChars,
+    JumpHostPortInvalid,
+    JumpHostIdentityForbiddenChars,
+    JumpHostNoteTooLong { max: usize },
+    JumpHostNotFound,
+    JumpHostInUse { count: usize },
+    JumpHostSyncFailed { detail: String },
+    JumpHostMigrationFailed { detail: String },
+    JumpHostIdentityMissing { path: String },
+
     // ── Startup migration warnings (store.rs, pulled via get_startup_warning) ──
     MigrationFailed { legacy_dir: String, detail: String },
     MigrationPartialFailed {
@@ -570,6 +927,9 @@ mod tests {
             group: None,
             environment: None,
             labels: Vec::new(),
+            jump_host_id: None,
+            jump_host_manual: false,
+            identity_override: false,
         }
     }
 
@@ -768,5 +1128,436 @@ mod tests {
         );
         let back: Msg = serde_json::from_str(&json).unwrap();
         assert_eq!(back, multi);
+    }
+
+    // ─── jump host library ──────────────────────────────────────────────────
+
+    fn jh(
+        id: &str,
+        alias: &str,
+        user: &str,
+        host: &str,
+        port: u16,
+        identity_file: Option<&str>,
+    ) -> JumpHost {
+        JumpHost {
+            id: id.into(),
+            alias: alias.into(),
+            user: user.into(),
+            host: host.into(),
+            port,
+            identity_file: identity_file.map(str::to_string),
+            note: None,
+        }
+    }
+
+    fn jh_input(alias: &str, user: &str, host: &str, port: u16) -> JumpHostInput {
+        JumpHostInput {
+            alias: alias.into(),
+            user: user.into(),
+            host: host.into(),
+            port,
+            identity_file: None,
+            note: None,
+        }
+    }
+
+    fn linked(
+        id: &str,
+        host_id: &str,
+        user: &str,
+        host: &str,
+        port: u16,
+    ) -> TunnelConfig {
+        let mut cfg = tunnel_config();
+        cfg.id = id.into();
+        cfg.jump_user = user.into();
+        cfg.jump_host = host.into();
+        cfg.jump_port = port;
+        cfg.hops = vec![Hop {
+            user: user.into(),
+            host: host.into(),
+            port,
+        }];
+        cfg.jump_host_id = Some(host_id.into());
+        cfg
+    }
+
+    #[test]
+    fn jumphost_serde_roundtrip_and_optional_fields_omitted() {
+        let host = jh("id-1", "Ops", "liu", "jump.example", 2222, None);
+        let json = serde_json::to_string(&host).unwrap();
+        assert!(!json.contains("identity_file"), "json was: {json}");
+        assert!(!json.contains("note"), "json was: {json}");
+        let back: JumpHost = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, host);
+
+        let json = r#"{"id":"i","alias":"a","user":"u","host":"h","port":22,"identity_file":null,"note":null}"#;
+        let parsed: JumpHost = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.identity_file, None);
+        assert_eq!(parsed.note, None);
+    }
+
+    #[test]
+    fn jumphost_input_defaults_port_to_22() {
+        let input: JumpHostInput =
+            serde_json::from_str(r#"{"alias":"a","user":"u","host":"h"}"#).unwrap();
+        assert_eq!(input.port, 22);
+        assert!(input.identity_file.is_none());
+        assert!(input.note.is_none());
+    }
+
+    #[test]
+    fn validate_alias_required_too_long_duplicate() {
+        let existing = vec![jh("1", "Ops", "u", "h", 22, None)];
+        assert_eq!(
+            validate_jump_host(&jh_input("   ", "u", "h", 22), &existing, None),
+            Err(Msg::JumpHostAliasRequired)
+        );
+        let too_long = "a".repeat(MAX_JUMP_HOST_ALIAS_CHARS + 1);
+        assert_eq!(
+            validate_jump_host(&jh_input(&too_long, "u", "h", 22), &existing, None),
+            Err(Msg::JumpHostAliasTooLong {
+                max: MAX_JUMP_HOST_ALIAS_CHARS
+            })
+        );
+        assert_eq!(
+            validate_jump_host(&jh_input("Ops", "u", "h", 22), &existing, None),
+            Err(Msg::JumpHostAliasDuplicate {
+                alias: "Ops".into()
+            })
+        );
+        assert!(validate_jump_host(
+            &jh_input(&"a".repeat(MAX_JUMP_HOST_ALIAS_CHARS), "u", "h", 22),
+            &existing,
+            None
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn validate_alias_duplicate_case_insensitive() {
+        let existing = vec![jh("1", "Ops", "u", "h", 22, None)];
+        assert_eq!(
+            validate_jump_host(&jh_input("oPs", "u", "h", 22), &existing, None),
+            Err(Msg::JumpHostAliasDuplicate {
+                alias: "oPs".into()
+            })
+        );
+    }
+
+    #[test]
+    fn validate_alias_update_excludes_self() {
+        let existing = vec![
+            jh("1", "Ops", "u", "h", 22, None),
+            jh("2", "Dev", "u", "h", 22, None),
+        ];
+        assert!(validate_jump_host(&jh_input("Ops", "u", "h", 22), &existing, Some("1"))
+            .is_ok());
+        assert!(validate_jump_host(&jh_input("Dev", "u", "h", 22), &existing, Some("1"))
+            .is_err());
+    }
+
+    #[test]
+    fn validate_user_rules() {
+        let none: Vec<JumpHost> = Vec::new();
+        assert_eq!(
+            validate_jump_host(&jh_input("a", " ", "h", 22), &none, None),
+            Err(Msg::JumpHostUserRequired)
+        );
+        assert_eq!(
+            validate_jump_host(&jh_input("a", "u ser", "h", 22), &none, None),
+            Err(Msg::JumpHostUserNoSpaces)
+        );
+        assert_eq!(
+            validate_jump_host(&jh_input("a", "u'ser", "h", 22), &none, None),
+            Err(Msg::JumpHostUserForbiddenChars)
+        );
+        // Usernames may contain '@' (e.g. AD accounts).
+        assert!(validate_jump_host(&jh_input("a", "liu.zy@pg.com", "h", 22), &none, None)
+            .is_ok());
+    }
+
+    #[test]
+    fn validate_host_rules() {
+        let none: Vec<JumpHost> = Vec::new();
+        assert_eq!(
+            validate_jump_host(&jh_input("a", "u", " ", 22), &none, None),
+            Err(Msg::JumpHostHostRequired)
+        );
+        assert_eq!(
+            validate_jump_host(&jh_input("a", "u", "a b", 22), &none, None),
+            Err(Msg::JumpHostHostNoSpaces)
+        );
+        assert_eq!(
+            validate_jump_host(&jh_input("a", "u", "a@b", 22), &none, None),
+            Err(Msg::JumpHostHostNoAtSign)
+        );
+        assert_eq!(
+            validate_jump_host(&jh_input("a", "u", "[::1]", 22), &none, None),
+            Err(Msg::JumpHostHostNoBrackets)
+        );
+        assert_eq!(
+            validate_jump_host(&jh_input("a", "u", "a\"b", 22), &none, None),
+            Err(Msg::JumpHostHostForbiddenChars)
+        );
+        // Bare IPv6 is allowed.
+        assert!(validate_jump_host(&jh_input("a", "u", "::1", 22), &none, None).is_ok());
+    }
+
+    #[test]
+    fn validate_port_rules() {
+        let none: Vec<JumpHost> = Vec::new();
+        assert_eq!(
+            validate_jump_host(&jh_input("a", "u", "h", 0), &none, None),
+            Err(Msg::JumpHostPortInvalid)
+        );
+        assert!(validate_jump_host(&jh_input("a", "u", "h", 1), &none, None).is_ok());
+        assert!(validate_jump_host(&jh_input("a", "u", "h", 65535), &none, None).is_ok());
+    }
+
+    #[test]
+    fn validate_identity_and_note_rules() {
+        let none: Vec<JumpHost> = Vec::new();
+        let mut input = jh_input("a", "u", "h", 22);
+        input.identity_file = Some("/a\"b".into());
+        assert_eq!(
+            validate_jump_host(&input, &none, None),
+            Err(Msg::JumpHostIdentityForbiddenChars)
+        );
+
+        let mut input = jh_input("a", "u", "h", 22);
+        input.note = Some("中".repeat(MAX_JUMP_HOST_NOTE_CHARS));
+        assert!(validate_jump_host(&input, &none, None).is_ok());
+
+        let mut input = jh_input("a", "u", "h", 22);
+        input.note = Some("中".repeat(MAX_JUMP_HOST_NOTE_CHARS + 1));
+        assert_eq!(
+            validate_jump_host(&input, &none, None),
+            Err(Msg::JumpHostNoteTooLong {
+                max: MAX_JUMP_HOST_NOTE_CHARS
+            })
+        );
+    }
+
+    #[test]
+    fn unique_alias_truncates_to_32_code_points() {
+        let long = "a".repeat(40);
+        let alias = unique_alias(&long, &[], None);
+        assert_eq!(alias.chars().count(), MAX_JUMP_HOST_ALIAS_CHARS);
+        assert_eq!(alias, "a".repeat(MAX_JUMP_HOST_ALIAS_CHARS));
+    }
+
+    #[test]
+    fn unique_alias_suffixes_case_insensitive() {
+        let existing = vec![jh("1", "Ops", "u", "h", 22, None)];
+        assert_eq!(unique_alias("ops", &existing, None), "ops-2");
+        let existing = vec![
+            jh("1", "Ops", "u", "h", 22, None),
+            jh("2", "ops-2", "u", "h", 22, None),
+        ];
+        assert_eq!(unique_alias("OPS", &existing, None), "OPS-3");
+        // Suffix keeps the total within 32 code points.
+        let base = "b".repeat(31);
+        let existing = vec![jh("1", &base, "u", "h", 22, None)];
+        let alias = unique_alias(&base, &existing, None);
+        assert!(alias.chars().count() <= MAX_JUMP_HOST_ALIAS_CHARS);
+        assert!(alias.ends_with("-2"));
+    }
+
+    #[test]
+    fn jump_host_reference_count_counts_only_linked_non_manual() {
+        let mut manual = linked("t3", "h1", "u", "h", 22);
+        manual.jump_host_manual = true;
+        let tunnels = vec![
+            linked("t1", "h1", "u", "h", 22),
+            linked("t2", "h1", "u", "h", 22),
+            manual,
+            linked("t4", "h2", "u", "h", 22),
+        ];
+        assert_eq!(jump_host_reference_count(&tunnels, "h1"), 2);
+        assert_eq!(jump_host_reference_count(&tunnels, "h2"), 1);
+        assert_eq!(jump_host_reference_count(&tunnels, "missing"), 0);
+    }
+
+    #[test]
+    fn legacy_config_without_jump_fields_reads_defaults() {
+        let json = r#"{"id":"a","name":"n","raw_command":"ssh","jump_user":"u",
+            "jump_host":"h","jump_port":22,"forwards":[],"bind_all":false,
+            "identity_file":null,"auto_reconnect":true}"#;
+        let cfg: TunnelConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(cfg.jump_host_id, None);
+        assert!(!cfg.jump_host_manual);
+        assert!(!cfg.identity_override);
+    }
+
+    #[test]
+    fn apply_snapshot_writes_fields_hops_and_inherited_identity() {
+        let host = jh("h1", "Ops", "ops", "jump.example", 2222, Some("/keys/id"));
+        let mut cfg = tunnel_config();
+        cfg.identity_file = None;
+        apply_jump_host_snapshot(&mut cfg, &host);
+        assert_eq!(cfg.jump_user, "ops");
+        assert_eq!(cfg.jump_host, "jump.example");
+        assert_eq!(cfg.jump_port, 2222);
+        assert_eq!(
+            cfg.hops[0],
+            Hop {
+                user: "ops".into(),
+                host: "jump.example".into(),
+                port: 2222
+            }
+        );
+        assert_eq!(cfg.identity_file.as_deref(), Some("/keys/id"));
+        assert_eq!(cfg.jump_host_id.as_deref(), Some("h1"));
+        assert!(!cfg.jump_host_manual);
+    }
+
+    #[test]
+    fn apply_snapshot_keeps_identity_override() {
+        let host = jh("h1", "Ops", "ops", "jump.example", 22, Some("/keys/host"));
+        let mut cfg = tunnel_config();
+        cfg.identity_override = true;
+        cfg.identity_file = Some("/keys/own".into());
+        apply_jump_host_snapshot(&mut cfg, &host);
+        assert_eq!(cfg.identity_file.as_deref(), Some("/keys/own"));
+        assert_eq!(cfg.jump_host_id.as_deref(), Some("h1"));
+    }
+
+    #[test]
+    fn sync_updates_only_referencing_tunnels() {
+        let host = jh("h1", "Ops", "new-user", "new-host", 2200, Some("/keys/new"));
+        let mut manual = linked("t3", "h1", "old", "old-host", 22);
+        manual.jump_host_manual = true;
+        let mut tunnels = vec![
+            linked("t1", "h1", "old", "old-host", 22),
+            linked("t2", "h1", "old", "old-host", 22),
+            manual,
+            linked("t4", "other", "old", "old-host", 22),
+        ];
+        let affected = sync_tunnels_for_jump_host(&mut tunnels, &host);
+        assert_eq!(affected, 2);
+        for idx in [0usize, 1] {
+            assert_eq!(tunnels[idx].jump_host, "new-host");
+            assert_eq!(tunnels[idx].hops[0].host, "new-host");
+            assert_eq!(tunnels[idx].identity_file.as_deref(), Some("/keys/new"));
+        }
+        assert_eq!(tunnels[2].jump_host, "old-host");
+        assert_eq!(tunnels[3].jump_host, "old-host");
+    }
+
+    #[test]
+    fn sync_skips_identity_override() {
+        let host = jh("h1", "Ops", "u", "h", 22, Some("/keys/host"));
+        let mut cfg = linked("t1", "h1", "u", "h", 22);
+        cfg.identity_override = true;
+        cfg.identity_file = Some("/keys/own".into());
+        let mut tunnels = vec![cfg];
+        assert_eq!(sync_tunnels_for_jump_host(&mut tunnels, &host), 1);
+        assert_eq!(tunnels[0].identity_file.as_deref(), Some("/keys/own"));
+    }
+
+    #[test]
+    fn reconcile_groups_by_user_host_port_and_backfills_ids() {
+        let mut tunnels = vec![
+            linked("t1", "ignored", "ops", "jump", 22),
+            linked("t2", "ignored", "ops", "jump", 22),
+        ];
+        // Both start unlinked.
+        for t in &mut tunnels {
+            t.jump_host_id = None;
+            t.jump_host_manual = false;
+        }
+        let mut hosts = Vec::new();
+        assert!(reconcile_jump_hosts(&mut tunnels, &mut hosts));
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].alias, "ops@jump");
+        assert_eq!(tunnels[0].jump_host_id.as_deref(), Some(hosts[0].id.as_str()));
+        assert_eq!(tunnels[1].jump_host_id.as_deref(), Some(hosts[0].id.as_str()));
+        assert!(!tunnels[0].identity_override);
+    }
+
+    #[test]
+    fn reconcile_reuses_existing_host() {
+        let mut hosts = vec![jh("h1", "Ops", "ops", "jump", 22, None)];
+        let mut tunnels = vec![linked("t1", "nope", "ops", "jump", 22)];
+        tunnels[0].jump_host_id = None;
+        assert!(reconcile_jump_hosts(&mut tunnels, &mut hosts));
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(tunnels[0].jump_host_id.as_deref(), Some("h1"));
+    }
+
+    #[test]
+    fn reconcile_merges_consistent_identity_into_host_default() {
+        let mut hosts = vec![jh("h1", "Ops", "ops", "jump", 22, Some("/k"))];
+        let mut tunnels = vec![linked("t1", "nope", "ops", "jump", 22)];
+        tunnels[0].jump_host_id = None;
+        tunnels[0].identity_file = Some("/k".into());
+        assert!(reconcile_jump_hosts(&mut tunnels, &mut hosts));
+        assert_eq!(hosts[0].identity_file.as_deref(), Some("/k"));
+        assert!(!tunnels[0].identity_override);
+    }
+
+    #[test]
+    fn reconcile_keeps_conflicting_identity_as_override() {
+        let mut hosts = vec![jh("h1", "Ops", "ops", "jump", 22, Some("/host"))];
+        let mut tunnels = vec![linked("t1", "nope", "ops", "jump", 22)];
+        tunnels[0].jump_host_id = None;
+        tunnels[0].identity_file = Some("/own".into());
+        assert!(reconcile_jump_hosts(&mut tunnels, &mut hosts));
+        assert_eq!(hosts[0].identity_file.as_deref(), Some("/host"));
+        assert!(tunnels[0].identity_override);
+        assert_eq!(tunnels[0].identity_file.as_deref(), Some("/own"));
+    }
+
+    #[test]
+    fn reconcile_clears_dangling_and_marks_manual_keeping_snapshot() {
+        let mut tunnels = vec![linked("t1", "missing", "ops", "jump", 2222)];
+        tunnels[0].identity_file = Some("/snapshot".into());
+        let mut hosts = Vec::new();
+        assert!(reconcile_jump_hosts(&mut tunnels, &mut hosts));
+        assert_eq!(tunnels[0].jump_host_id, None);
+        assert!(tunnels[0].jump_host_manual);
+        assert_eq!(tunnels[0].jump_host, "jump");
+        assert_eq!(tunnels[0].jump_port, 2222);
+        assert_eq!(tunnels[0].identity_file.as_deref(), Some("/snapshot"));
+        assert!(hosts.is_empty());
+    }
+
+    #[test]
+    fn reconcile_skips_explicit_manual_tunnels() {
+        let mut tunnels = vec![linked("t1", "missing", "ops", "jump", 22)];
+        tunnels[0].jump_host_id = None;
+        tunnels[0].jump_host_manual = true;
+        let mut hosts = Vec::new();
+        assert!(!reconcile_jump_hosts(&mut tunnels, &mut hosts));
+        assert!(hosts.is_empty());
+        assert_eq!(tunnels[0].jump_host_id, None);
+    }
+
+    #[test]
+    fn reconcile_is_idempotent() {
+        let mut tunnels = vec![linked("t1", "nope", "ops", "jump", 22)];
+        tunnels[0].jump_host_id = None;
+        let mut hosts = Vec::new();
+        assert!(reconcile_jump_hosts(&mut tunnels, &mut hosts));
+        let host_count = hosts.len();
+        assert!(!reconcile_jump_hosts(&mut tunnels, &mut hosts));
+        assert_eq!(hosts.len(), host_count);
+    }
+
+    #[test]
+    fn reconcile_tunnel_without_hops_untouched() {
+        let mut cfg = tunnel_config();
+        cfg.jump_user = String::new();
+        cfg.jump_host = String::new();
+        cfg.hops.clear();
+        cfg.jump_host_id = None;
+        cfg.jump_host_manual = false;
+        let mut tunnels = vec![cfg];
+        let mut hosts = Vec::new();
+        assert!(!reconcile_jump_hosts(&mut tunnels, &mut hosts));
+        assert!(hosts.is_empty());
+        assert_eq!(tunnels[0].jump_host_id, None);
     }
 }

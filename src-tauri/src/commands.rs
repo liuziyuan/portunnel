@@ -1,8 +1,15 @@
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use tokio::sync::Mutex as TokioMutex;
+use uuid::Uuid;
 
-use crate::model::{normalize_labels, Msg, TunnelConfig, TunnelInfo, TunnelState};
+use crate::model::{
+    apply_jump_host_snapshot, normalize_jump_host_input, normalize_labels,
+    sync_tunnels_for_jump_host, validate_jump_host, JumpHost, JumpHostInput,
+    JumpHostSaveResult, Msg, TunnelConfig, TunnelInfo, TunnelJumpLink, TunnelState,
+};
 use crate::manager::TunnelManager;
 use crate::parser::parse_ssh_command;
 use crate::probe::{self, PortStatus};
@@ -32,6 +39,28 @@ fn normalize_env(env: Option<String>) -> Option<String> {
     .flatten()
 }
 
+/// Expand a leading "~/" against the user's home dir, matching the default
+/// identity lookup rules used at connect time.
+fn expand_tilde_path(path: &str) -> PathBuf {
+    if let Some(rest) = path.strip_prefix("~/") {
+        if let Some(home) = dirs::home_dir() {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(path)
+}
+
+/// Non-blocking warning when the configured identity file does not exist.
+/// B2.5: this must never prevent saving.
+fn identity_warnings(host: &JumpHost) -> Vec<Msg> {
+    match &host.identity_file {
+        Some(path) if !expand_tilde_path(path).exists() => {
+            vec![Msg::JumpHostIdentityMissing { path: path.clone() }]
+        }
+        _ => Vec::new(),
+    }
+}
+
 // ─── Query ────────────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -57,6 +86,114 @@ pub async fn get_data_dir() -> String {
     store::data_dir_display()
 }
 
+// ─── Jump host library ────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn list_jump_hosts(
+    mgr: State<'_, AppManager>,
+) -> Result<Vec<JumpHost>, Msg> {
+    Ok(mgr.lock().await.jump_hosts().to_vec())
+}
+
+#[tauri::command]
+pub async fn add_jump_host(
+    input: JumpHostInput,
+    mgr: State<'_, AppManager>,
+) -> Result<JumpHostSaveResult, Msg> {
+    let mut m = mgr.lock().await;
+    let input = normalize_jump_host_input(input);
+    validate_jump_host(&input, m.jump_hosts(), None)?;
+
+    let host = JumpHost {
+        id: Uuid::new_v4().to_string(),
+        alias: input.alias,
+        user: input.user,
+        host: input.host,
+        port: input.port,
+        identity_file: input.identity_file,
+        note: input.note,
+    };
+    let warnings = identity_warnings(&host);
+
+    let mut next_hosts = m.jump_hosts().to_vec();
+    next_hosts.push(host.clone());
+    store::save_jump_hosts(&next_hosts).map_err(command_failed)?;
+    m.set_jump_hosts(next_hosts);
+
+    Ok(JumpHostSaveResult {
+        host,
+        affected_tunnels: 0,
+        warnings,
+    })
+}
+
+#[tauri::command]
+pub async fn update_jump_host(
+    id: String,
+    input: JumpHostInput,
+    mgr: State<'_, AppManager>,
+) -> Result<JumpHostSaveResult, Msg> {
+    let mut m = mgr.lock().await;
+    if m.get_jump_host(&id).is_none() {
+        return Err(Msg::JumpHostNotFound);
+    }
+    let input = normalize_jump_host_input(input);
+    validate_jump_host(&input, m.jump_hosts(), Some(&id))?;
+
+    let new_host = JumpHost {
+        id: id.clone(),
+        alias: input.alias,
+        user: input.user,
+        host: input.host,
+        port: input.port,
+        identity_file: input.identity_file,
+        note: input.note,
+    };
+    let warnings = identity_warnings(&new_host);
+
+    // Compute on clones first; commit memory only after both files are saved.
+    let mut next_configs = m.configs().to_vec();
+    let affected = sync_tunnels_for_jump_host(&mut next_configs, &new_host);
+    let mut next_hosts = m.jump_hosts().to_vec();
+    if let Some(slot) = next_hosts.iter_mut().find(|h| h.id == id) {
+        *slot = new_host.clone();
+    }
+
+    store::save_jump_hosts_and_tunnels(&next_hosts, &next_configs).map_err(|e| {
+        Msg::JumpHostSyncFailed {
+            detail: e.to_string(),
+        }
+    })?;
+    m.set_jump_hosts(next_hosts);
+    m.set_configs(next_configs);
+
+    Ok(JumpHostSaveResult {
+        host: new_host,
+        affected_tunnels: affected,
+        warnings,
+    })
+}
+
+#[tauri::command]
+pub async fn delete_jump_host(
+    id: String,
+    mgr: State<'_, AppManager>,
+) -> Result<(), Msg> {
+    let mut m = mgr.lock().await;
+    if m.get_jump_host(&id).is_none() {
+        return Err(Msg::JumpHostNotFound);
+    }
+    let count = m.jump_host_usage(&id);
+    if count > 0 {
+        return Err(Msg::JumpHostInUse { count });
+    }
+    let next_hosts: Vec<JumpHost> =
+        m.jump_hosts().iter().filter(|h| h.id != id).cloned().collect();
+    store::save_jump_hosts(&next_hosts).map_err(command_failed)?;
+    m.set_jump_hosts(next_hosts);
+    Ok(())
+}
+
 // ─── CRUD ─────────────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -66,6 +203,7 @@ pub async fn add_tunnel(
     group: Option<String>,
     environment: Option<String>,
     labels: Option<Vec<String>>,
+    jump: Option<TunnelJumpLink>,
     mgr: State<'_, AppManager>,
 ) -> Result<TunnelConfig, Msg> {
     let mut config = parse_ssh_command(&raw_command, name)?;
@@ -73,6 +211,32 @@ pub async fn add_tunnel(
     config.environment = normalize_env(environment);
     config.labels = normalize_labels(&labels.unwrap_or_default());
     let mut m = mgr.lock().await;
+
+    // A missing `jump` argument (or `manual: true`) means an explicit manual
+    // tunnel: never let it be adopted by the startup migration later (B4.3/D1).
+    let linked_id = jump.as_ref().and_then(|j| {
+        if j.manual {
+            None
+        } else {
+            j.jump_host_id.as_deref()
+        }
+    });
+    match linked_id {
+        Some(id) => {
+            let host = m.get_jump_host(id).ok_or(Msg::JumpHostNotFound)?.clone();
+            config.identity_override = jump
+                .as_ref()
+                .map(|j| j.identity_override)
+                .unwrap_or(false);
+            apply_jump_host_snapshot(&mut config, &host);
+        }
+        None => {
+            config.jump_host_id = None;
+            config.jump_host_manual = true;
+            config.identity_override = false;
+        }
+    }
+
     m.add_config(config.clone());
     store::save_tunnels(m.configs()).map_err(command_failed)?;
     Ok(config)
@@ -90,6 +254,20 @@ pub async fn update_tunnel(
     config.group = config.group.map(|g| g.trim().to_string()).filter(|g| !g.is_empty());
     config.environment = normalize_env(config.environment);
     config.labels = normalize_labels(&config.labels);
+
+    // The backend treats `jump_host_id` as authoritative and forces the
+    // matching markers, so older IPC callers cannot leave a tunnel in the
+    // ambiguous "no id and not manual" state.
+    if let Some(id) = config.jump_host_id.clone() {
+        let host = m.get_jump_host(&id).ok_or(Msg::JumpHostNotFound)?.clone();
+        apply_jump_host_snapshot(&mut config, &host);
+        config.jump_host_manual = false;
+    } else {
+        config.jump_host_id = None;
+        config.jump_host_manual = true;
+        config.identity_override = false;
+    }
+
     if !m.update_config(config) {
         return Err(Msg::TunnelNotFound);
     }
@@ -195,6 +373,8 @@ pub struct ImportSummary {
     /// Non-fatal keychain write failures (configs were still imported),
     /// as structured messages the frontend renders in its language.
     pub warnings: Vec<Msg>,
+    pub jump_hosts_imported: usize,
+    pub jump_hosts_skipped: usize,
 }
 
 /// Write every tunnel config (plus keychain secrets, plaintext) to `path`.
@@ -205,7 +385,7 @@ pub async fn export_tunnels(
     mgr: State<'_, AppManager>,
 ) -> Result<usize, Msg> {
     let m = mgr.lock().await;
-    let file = transfer::build_export(m.configs());
+    let file = transfer::build_export(m.configs(), m.jump_hosts());
     let count = file.tunnels.len();
     transfer::write_export(std::path::Path::new(&path), &file)?;
     Ok(count)
@@ -222,27 +402,25 @@ pub async fn import_tunnels(
 ) -> Result<ImportSummary, Msg> {
     let file = transfer::read_import(std::path::Path::new(&path))?;
     let mut m = mgr.lock().await;
-    let (mut to_import, skipped) = transfer::split_new(m.configs(), &file.tunnels);
+    let local_configs = m.configs().to_vec();
+    let local_hosts = m.jump_hosts().to_vec();
+
+    let host_plan = transfer::plan_jump_host_import(&local_hosts, &file.jump_hosts);
+    let (to_import, skipped, adopted_hosts) = transfer::plan_tunnel_import(
+        &local_configs,
+        &file.tunnels,
+        &local_hosts,
+        &file.jump_hosts,
+    );
 
     let mut warnings = Vec::new();
-    for t in &mut to_import {
-        let c = &mut t.config;
-        // Configs from older files have no hops; synthesize them before any
-        // secret is written so keychain accounts match the runtime chain.
-        c.ensure_hops();
-        // Imported files may predate env normalization — fold them in here
-        // too, so an old export can't reintroduce "qa"/"prod" entries.
-        c.environment = normalize_env(c.environment.clone());
-        c.group = c.group.clone().map(|g| g.trim().to_string()).filter(|g| !g.is_empty());
-        // Labels are normalized before add_config so imported entries match
-        // the same invariants as newly added/edited tunnels.
-        c.labels = normalize_labels(&c.labels);
-
+    for item in &to_import {
+        let c = &item.config;
         let hops = c.resolved_hops();
         // Only write Some secrets — null means "not exported", never "delete".
-        if t.secret.hop_passwords.is_empty() {
+        if item.secret.hop_passwords.is_empty() {
             // Legacy export file: `password` belongs to the first hop.
-            if let (Some(pw), Some(first)) = (&t.secret.password, hops.first()) {
+            if let (Some(pw), Some(first)) = (&item.secret.password, hops.first()) {
                 if let Err(e) = store::set_password(&first.user, &first.host, first.port, pw) {
                     warnings.push(Msg::ImportKeychainFailed {
                         name: c.name.clone(),
@@ -251,7 +429,7 @@ pub async fn import_tunnels(
                 }
             }
         } else {
-            for (i, pw) in t.secret.hop_passwords.iter().enumerate() {
+            for (i, pw) in item.secret.hop_passwords.iter().enumerate() {
                 let Some(pw) = pw else { continue };
                 match hops.get(i) {
                     Some(hop) => {
@@ -275,7 +453,7 @@ pub async fn import_tunnels(
                 }
             }
         }
-        if let (Some(u), Some(first)) = (&t.secret.target_user, hops.first()) {
+        if let (Some(u), Some(first)) = (&item.secret.target_user, hops.first()) {
             if let Err(e) = store::set_target_user(&first.host, first.port, u) {
                 warnings.push(Msg::ImportTargetUserKeychainFailed {
                     name: c.name.clone(),
@@ -283,10 +461,25 @@ pub async fn import_tunnels(
                 });
             }
         }
-        m.add_config(c.clone());
     }
-    if !to_import.is_empty() {
-        store::save_tunnels(m.configs()).map_err(command_failed)?;
+
+    // Build the next state on clones; commit the manager only after both
+    // files were written successfully.
+    let mut next_hosts = local_hosts.clone();
+    for host in host_plan.to_add.iter().chain(adopted_hosts.iter()) {
+        if !next_hosts.iter().any(|h| h.id == host.id) {
+            next_hosts.push(host.clone());
+        }
+    }
+    let mut next_configs = local_configs.clone();
+    next_configs.extend(to_import.iter().map(|t| t.config.clone()));
+    let configs_changed = !to_import.is_empty();
+    let hosts_changed = next_hosts.len() != local_hosts.len();
+    if configs_changed || hosts_changed {
+        store::save_jump_hosts_and_tunnels(&next_hosts, &next_configs)
+            .map_err(command_failed)?;
+        m.set_jump_hosts(next_hosts);
+        m.set_configs(next_configs);
     }
     // Bring the group ordering along too when the export file carries it.
     if let Some(order) = &file.group_order {
@@ -299,6 +492,8 @@ pub async fn import_tunnels(
         skipped: skipped.len(),
         skipped_names: skipped.iter().map(|t| t.config.name.clone()).collect(),
         warnings,
+        jump_hosts_imported: host_plan.to_add.len(),
+        jump_hosts_skipped: host_plan.skipped,
     })
 }
 
