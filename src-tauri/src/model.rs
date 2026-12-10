@@ -787,6 +787,23 @@ pub struct PublicKeyInfo {
     pub has_private: bool,
 }
 
+/// One candidate private key file found under ~/.ssh.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrivateKeyInfo {
+    /// Absolute path to the private key file
+    pub path: String,
+    /// File name only (e.g. "id_ed25519")
+    pub name: String,
+}
+
+/// Private key candidates plus the directory they were found in.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrivateKeyList {
+    /// Absolute ~/.ssh path; used as the file picker's default directory.
+    pub ssh_dir: String,
+    pub keys: Vec<PrivateKeyInfo>,
+}
+
 #[derive(Debug)]
 pub struct PasswordResponse {
     pub password: String,

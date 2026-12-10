@@ -72,6 +72,8 @@
     "saving": "Saving…",
     "confirm": "OK",
     "delete": "Delete",
+    "browse": "Browse…",
+    "pickFileFailed": "Could not open the file picker: {{detail}}",
     "listSeparator": "; ",
     "nameSeparator": ", "
   },
@@ -182,6 +184,7 @@
     "advanced": "Advanced options",
     "advancedErrorSuffix": " (identity file path invalid)",
     "bindAllLabel": "Listen on all interfaces (-g)",
+    "bindAllHelp": "By default the forwarded port only listens on this machine (127.0.0.1), so only localhost can use it. When enabled it listens on all interfaces (0.0.0.0): other devices on the same network can reach the target through your IP. Anyone on that network could use your tunnel, and the system firewall may prompt for access.",
     "identityLabel": "Identity file path (optional)",
     "identityPlaceholder": "e.g. ~/.ssh/id_ed25519; leave empty to not use one",
     "commandLabel": "ssh command",

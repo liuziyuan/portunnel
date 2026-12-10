@@ -545,6 +545,14 @@ pub async fn list_public_keys() -> Result<Vec<crate::model::PublicKeyInfo>, Msg>
     Ok(tunnel::list_public_keys())
 }
 
+/// List private key candidates under ~/.ssh plus the directory itself, so the
+/// jump host editor can offer a datalist and point the native file picker at
+/// the right folder. Read-only: names only, never key contents.
+#[tauri::command]
+pub async fn list_private_keys() -> Result<crate::model::PrivateKeyList, Msg> {
+    Ok(tunnel::list_private_keys())
+}
+
 // ─── Keychain helpers ─────────────────────────────────────────────────────────
 
 #[tauri::command]

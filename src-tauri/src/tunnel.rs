@@ -1539,6 +1539,82 @@ fn read_pubkey_file(path: &str) -> Option<String> {
     }
 }
 
+/// List local private key candidates under ~/.ssh, so the jump host editor
+/// can offer a datalist. Only names are inspected: reading key contents is the
+/// connection path's job. Metadata files (config, known_hosts, ...), hidden
+/// files and any *.pub companion are skipped; everything else is offered,
+/// because users are free to name their keys however they like.
+pub(crate) fn list_private_keys() -> crate::model::PrivateKeyList {
+    use crate::model::{PrivateKeyInfo, PrivateKeyList};
+    let Some(ssh_dir) = dirs::home_dir().map(|h| h.join(".ssh")) else {
+        return PrivateKeyList { ssh_dir: String::new(), keys: Vec::new() };
+    };
+    let ssh_dir_str = ssh_dir.to_string_lossy().to_string();
+
+    let mut keys: Vec<PrivateKeyInfo> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&ssh_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(meta) = entry.file_type() else {
+                continue;
+            };
+            // Skip directories; symlinked keys are kept (common with agents).
+            if meta.is_dir() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !is_private_key_candidate(name) {
+                continue;
+            }
+            keys.push(PrivateKeyInfo {
+                path: path.to_string_lossy().to_string(),
+                name: name.to_string(),
+            });
+        }
+    }
+
+    // Preferred default keys first, then the rest alphabetically.
+    let rank = |name: &str| match name {
+        "id_ed25519" => 0,
+        "id_rsa" => 1,
+        "id_ecdsa" => 2,
+        "id_ed25519_sk" => 3,
+        "id_ecdsa_sk" => 4,
+        _ => 5,
+    };
+    keys.sort_by(|a, b| {
+        rank(&a.name)
+            .cmp(&rank(&b.name))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    PrivateKeyList {
+        ssh_dir: ssh_dir_str,
+        keys,
+    }
+}
+
+/// True when a ~/.ssh entry name can plausibly be a private key file: not a
+/// hidden file, not a *.pub companion, and not one of SSH's own metadata
+/// files. Content is deliberately not read here.
+fn is_private_key_candidate(name: &str) -> bool {
+    if name.starts_with('.') || name.ends_with(".pub") {
+        return false;
+    }
+    !matches!(
+        name,
+        "config"
+            | "config.d"
+            | "environment"
+            | "known_hosts"
+            | "known_hosts.old"
+            | "authorized_keys"
+            | "authorized_keys2"
+    )
+}
+
 /// List local public keys under ~/.ssh, preferring ed25519/ecdsa/rsa order,
 /// then any other *.pub. `has_private` is true when the paired private key
 /// (same name without .pub) exists.
@@ -1653,6 +1729,24 @@ fn key_paths(identity_file: Option<&str>) -> Vec<String> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    // ─── private key candidates ──────────────────────────────────────────────
+
+    #[test]
+    fn private_key_candidates_skip_metadata_and_public_half() {
+        assert!(is_private_key_candidate("id_ed25519"));
+        assert!(is_private_key_candidate("id_rsa"));
+        assert!(is_private_key_candidate("work_key"));
+        assert!(!is_private_key_candidate("id_ed25519.pub"));
+        assert!(!is_private_key_candidate("config"));
+        assert!(!is_private_key_candidate("config.d"));
+        assert!(!is_private_key_candidate("known_hosts"));
+        assert!(!is_private_key_candidate("known_hosts.old"));
+        assert!(!is_private_key_candidate("authorized_keys"));
+        assert!(!is_private_key_candidate("authorized_keys2"));
+        assert!(!is_private_key_candidate("environment"));
+        assert!(!is_private_key_candidate(".env"));
+    }
 
     // ─── tcpip-forward error classification (B3) ─────────────────────────────
 

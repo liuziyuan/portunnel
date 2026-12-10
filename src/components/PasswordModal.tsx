@@ -141,9 +141,9 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
           {canUpload && upload && (
             <div style={{ marginTop: 8 }}>
               <select
+                className="select"
                 value={selectedKey}
                 onChange={(e) => setSelectedKey(e.target.value)}
-                style={{ ...inputStyle, padding: "8px 10px" }}
               >
                 {keys.map((k) => (
                   <option key={k.path} value={k.path}>

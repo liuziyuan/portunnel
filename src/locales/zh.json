@@ -72,6 +72,8 @@
     "saving": "保存中…",
     "confirm": "确认",
     "delete": "删除",
+    "browse": "浏览…",
+    "pickFileFailed": "无法打开文件选择器：{{detail}}",
     "listSeparator": "；",
     "nameSeparator": "、"
   },
@@ -182,6 +184,7 @@
     "advanced": "高级选项",
     "advancedErrorSuffix": "（私钥路径有误）",
     "bindAllLabel": "监听所有网卡 (-g)",
+    "bindAllHelp": "默认只监听本机（127.0.0.1），只有本机能通过 localhost 访问转发端口。勾选后监听所有网卡（0.0.0.0），同一网络的其他设备可经你的 IP 使用这条隧道；同网段任何人都能借道访问目标机，并可能触发系统防火墙提示。",
     "identityLabel": "私钥文件路径（选填）",
     "identityPlaceholder": "例如 ~/.ssh/id_ed25519，留空则不使用",
     "commandLabel": "ssh 命令",

@@ -29,10 +29,6 @@ export default function JumpHostsPage({
           <h1 className="business-head__title">{t("jumpHosts.title")}</h1>
           <p className="business-head__desc">{t("jumpHosts.description")}</p>
         </div>
-        <button type="button" className="btn btn--primary" onClick={onAdd}>
-          <Icon name="plus" size={15} />
-          {t("jumpHosts.add")}
-        </button>
       </div>
       <div className="business-body">
         {jumpHosts.length === 0 ? (

@@ -14,6 +14,29 @@
   box-sizing: border-box;
 }
 
+/* One native-select look everywhere: same box as .input, a drawn chevron
+   (no platform artwork), and full width so long option text stays visible. */
+.select {
+  width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 28px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 15px) calc(50% - 2px),
+    calc(100% - 11px) calc(50% - 2px);
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+.select:disabled {
+  color: var(--faint);
+  cursor: not-allowed;
+}
+
 .input:disabled {
   color: var(--faint);
   cursor: not-allowed;
@@ -1272,21 +1295,6 @@
 }
 
 /* ── Jump host editor / delete dialog ─────────────────────────────────── */
-.jump-host-editor {
-  width: 640px;
-  max-width: 100%;
-  max-height: 90vh;
-  overflow-y: auto;
-  overflow-x: hidden;
-  box-sizing: border-box;
-}
-
-.jump-host-editor__title {
-  margin: 0 0 4px;
-  font-size: 17px;
-  font-weight: 600;
-}
-
 .jump-host-editor__impact {
   margin: 0 0 6px;
   font-size: 12px;
@@ -1298,13 +1306,6 @@
   min-height: 64px;
   resize: vertical;
   font-family: inherit;
-}
-
-.jump-host-editor__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 18px;
 }
 
 .jump-host-delete {
@@ -1347,6 +1348,103 @@
   margin: 12px 0 4px;
   font-size: 13px;
   color: var(--muted);
+}
+
+/* Required marker: an empty required field is flagged by the asterisk and
+   the invalid border only — never by an inline "must not be empty" hint. */
+.field-label__required {
+  margin-left: 2px;
+  color: var(--danger);
+}
+
+.input[aria-invalid="true"],
+.select[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/* Input paired with a trailing action button (e.g. identity file + browse). */
+.field-with-action {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.field-with-action .input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Checkbox row with a trailing help icon. */
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.checkbox-row .radio-row {
+  margin-bottom: 0;
+}
+
+/* Hover/focus help bubble; text is also the trigger's aria-label. */
+.help-tip {
+  position: relative;
+  display: inline-flex;
+}
+
+.help-tip__trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+
+/* Invisible hit area so the 22px circle is easier to target without
+   growing the row. */
+.help-tip__trigger::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+}
+
+.help-tip__trigger:hover,
+.help-tip__trigger:focus-visible {
+  color: var(--fg);
+  border-color: var(--line-2);
+}
+
+.help-tip__bubble {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 20;
+  width: 280px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  color: var(--fg-2);
+  font-size: 12px;
+  line-height: 1.55;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.help-tip:hover .help-tip__bubble,
+.help-tip__trigger:focus-visible + .help-tip__bubble {
+  opacity: 1;
+  visibility: visible;
 }
 
 .field-error {
@@ -1400,6 +1498,11 @@
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
+}
+
+.segmented__btn:disabled {
+  color: var(--faint);
+  cursor: not-allowed;
 }
 
 .jump-picker {
@@ -1634,6 +1737,58 @@
   min-width: 400px;
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 32px);
+}
+
+/* Dialog chrome shared by every overlay: title, tab row, footer actions,
+   radio rows. Panels should compose these instead of inlining the values. */
+.dialog-body {
+  width: 640px;
+  max-width: 100%;
+  max-height: 90vh;
+  /* Vertical-only scroller: overflow-x hidden keeps long values from
+     turning the modal into a horizontally scrolling box. */
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  /* Keep the overlay scrollbar off the right edge of inputs and buttons. */
+  padding-right: 8px;
+}
+
+.dialog-title {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.dialog-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.radio-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+/* Raw ssh command textarea inside the tunnel editor. */
+.tunnel-editor__command {
+  height: 80px;
+  padding: 10px;
+  font-family: monospace;
+  resize: vertical;
 }
 
 /* ── Settings page (R8) ───────────────────────────────────────────────── */

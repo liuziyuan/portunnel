@@ -19,7 +19,8 @@ export type IconName =
   | "copy"
   | "check"
   | "drag"
-  | "back";
+  | "back"
+  | "help";
 
 interface Props {
   name: IconName;
@@ -104,6 +105,13 @@ const PATHS: Record<IconName, React.ReactNode> = {
     </>
   ),
   back: <path d="M13 8H3m4-4L3 8l4 4" />,
+  help: (
+    <>
+      <circle cx="8" cy="8" r="6.2" />
+      <path d="M6.1 6.1a1.95 1.95 0 1 1 2.7 1.82c-.5.22-.8.58-.8 1.08v.25" />
+      <circle cx="8" cy="11.7" r="0.85" fill="currentColor" stroke="none" />
+    </>
+  ),
 };
 
 export function Icon({ name, size = 16, className }: Props) {

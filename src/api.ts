@@ -116,6 +116,30 @@ export interface PublicKeyInfo {
 export const listPublicKeys = (): Promise<PublicKeyInfo[]> =>
   invoke("list_public_keys");
 
+export interface PrivateKeyInfo {
+  path: string;
+  name: string;
+}
+
+export interface PrivateKeyList {
+  ssh_dir: string;
+  keys: PrivateKeyInfo[];
+}
+
+/** Candidate private keys under ~/.ssh (names only, never contents). */
+export const listPrivateKeys = (): Promise<PrivateKeyList> =>
+  invoke("list_private_keys");
+
+/** Native open dialog for a private key file; defaults to the given folder. */
+export const pickPrivateKeyPath = (
+  defaultDir?: string | null,
+): Promise<string | null> =>
+  open({
+    multiple: false,
+    directory: false,
+    defaultPath: defaultDir || undefined,
+  });
+
 export const deleteSavedPassword = (id: string): Promise<void> =>
   invoke("delete_saved_password", { id });
 

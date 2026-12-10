@@ -104,6 +104,7 @@ pub fn run() {
             commands::reconnect_tunnel,
             commands::submit_password,
             commands::list_public_keys,
+            commands::list_private_keys,
             commands::delete_saved_password,
             commands::export_tunnels,
             commands::import_tunnels,

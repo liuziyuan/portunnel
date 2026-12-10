@@ -66,7 +66,7 @@ export default function DeleteJumpHostDialog({
       <div className="jump-host-delete">
         {blockedCount > 0 ? (
           <>
-            <h2 className="jump-host-editor__title">{t("jumpHosts.deleteBlocked")}</h2>
+            <h2 className="dialog-title">{t("jumpHosts.deleteBlocked")}</h2>
             <p className="jump-host-delete__hint">
               {t("jumpHosts.deleteBlockedHint", { count: blockedCount })}
             </p>
@@ -94,7 +94,7 @@ export default function DeleteJumpHostDialog({
                 <div className="jump-host-delete__item">+{affected.length - 10}</div>
               )}
             </div>
-            <div className="jump-host-editor__actions">
+            <div className="dialog-actions">
               <button type="button" className="btn btn--primary" onClick={onClose}>
                 {t("common.confirm")}
               </button>
@@ -102,11 +102,11 @@ export default function DeleteJumpHostDialog({
           </>
         ) : (
           <>
-            <h2 className="jump-host-editor__title">{t("jumpHosts.deleteTitle")}</h2>
+            <h2 className="dialog-title">{t("jumpHosts.deleteTitle")}</h2>
             <p className="jump-host-delete__hint">
               {t("jumpHosts.deleteConfirm", { alias: host.alias })}
             </p>
-            <div className="jump-host-editor__actions">
+            <div className="dialog-actions">
               <button type="button" className="btn btn--ghost" onClick={onClose}>
                 {t("common.cancel")}
               </button>
