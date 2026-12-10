@@ -3,30 +3,47 @@
 //! The export file is a self-contained JSON document. Secrets are embedded in
 //! PLAINTEXT by explicit user consent — treat the file like a password.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    apply_jump_host_snapshot, normalize_labels, unique_alias, JumpHost, Msg, TunnelConfig,
+    apply_jump_host_snapshot, normalize_labels, unique_alias, ForwardKind, JumpHost, Msg,
+    TunnelConfig,
 };
 use crate::store;
 
 pub const EXPORT_FORMAT: &str = "sshmgmt-tunnels";
-pub const EXPORT_VERSION: u32 = 2;
+pub const EXPORT_VERSION: u32 = 3;
+
+/// One remembered target-host username, keyed by the forward target
+/// (host + port), matching the `__targetuser__@host:port` keychain account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TargetUserEntry {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+}
 
 /// Keychain-derived secrets for one tunnel. `None` means "not exported" —
 /// never "delete the local one": the importer only writes `Some` values.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct TunnelSecret {
     pub password: Option<String>,
+    /// Legacy single value. v3 still writes it (the first :22 target's
+    /// remembered user, or null) so older app versions can read the file.
     pub target_user: Option<String>,
     /// Per-hop passwords in hop order (index-aligned with `config.hops`).
     /// Absent in older export files → empty list; the legacy `password` field
     /// still carries the first hop's password for those files.
     #[serde(default)]
     pub hop_passwords: Vec<Option<String>>,
+    /// v3 multi-target remembered usernames. Absent in older export files →
+    /// empty list; those files fall back to the legacy `target_user` field.
+    #[serde(default)]
+    pub target_users: Vec<TargetUserEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,6 +68,53 @@ pub struct ExportFile {
     pub jump_hosts: Vec<JumpHost>,
 }
 
+/// Deduped `(host, port)` of every Local forward to port 22, in forward order.
+///
+/// Exactly the targets `setup_second_layer` validates at connect time, so the
+/// exported usernames match the ones the runtime reads back.
+pub(crate) fn target_user_targets(config: &TunnelConfig) -> Vec<(String, u16)> {
+    let mut seen: HashSet<(String, u16)> = HashSet::new();
+    let mut out = Vec::new();
+    for f in &config.forwards {
+        if f.kind != ForwardKind::Local || f.remote_port != 22 {
+            continue;
+        }
+        let key = (f.remote_host.clone(), f.remote_port);
+        if seen.insert(key.clone()) {
+            out.push(key);
+        }
+    }
+    out
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TargetUserExportPlan {
+    pub entries: Vec<TargetUserEntry>,
+    /// Legacy single value: the FIRST :22 target's remembered user, or None.
+    pub legacy: Option<String>,
+}
+
+/// Pure: keychain access is injected as `lookup`, so tests never touch the
+/// real system keychain. Each deduped target is looked up exactly once, and
+/// the first target's result also decides the legacy value — a later target
+/// with a username never substitutes for a missing first one.
+pub fn plan_target_user_export(
+    config: &TunnelConfig,
+    lookup: impl Fn(&str, u16) -> Option<String>,
+) -> TargetUserExportPlan {
+    let mut plan = TargetUserExportPlan::default();
+    for (idx, (host, port)) in target_user_targets(config).into_iter().enumerate() {
+        let user = lookup(&host, port);
+        if idx == 0 {
+            plan.legacy = user.clone();
+        }
+        if let Some(user) = user {
+            plan.entries.push(TargetUserEntry { host, port, user });
+        }
+    }
+    plan
+}
+
 /// Assemble the export payload, pulling secrets from the keychain.
 /// Keychain read failures degrade to `None` (store.rs already handles that),
 /// so a locked/unavailable keychain never blocks an export.
@@ -72,14 +136,13 @@ pub fn build_export(tunnels: &[TunnelConfig], jump_hosts: &[JumpHost]) -> Export
             let password = hops
                 .first()
                 .and_then(|h| store::get_password(&h.user, &h.host, h.port));
-            let target_user = c
-                .first_hop()
-                .and_then(|h| store::get_target_user(&h.host, h.port));
+            let target_plan = plan_target_user_export(c, store::get_target_user);
             ExportedTunnel {
                 secret: TunnelSecret {
                     password,
-                    target_user,
+                    target_user: target_plan.legacy,
                     hop_passwords,
+                    target_users: target_plan.entries,
                 },
                 config: c.clone(),
             }
@@ -322,6 +385,48 @@ fn adopt_imported_tunnel(
     }
 }
 
+/// One keychain write of a remembered target-host username. `name` is the
+/// tunnel display name, used only for user-facing warning messages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetUserWrite {
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+}
+
+/// Pure: turn an already conflict-filtered `to_import` list into keychain
+/// write instructions. Multi-target entries win; an empty list falls back to
+/// the legacy single value mapped onto the first :22 target. Skipped tunnels
+/// are excluded by the caller passing only `to_import`.
+pub fn plan_target_user_writes(imported: &[ExportedTunnel]) -> Vec<TargetUserWrite> {
+    let mut out = Vec::new();
+    for item in imported {
+        let name = item.config.name.clone();
+        let mut seen: HashSet<(String, u16, String)> = HashSet::new();
+        let mut push = |host: String, port: u16, user: String| {
+            if seen.insert((host.clone(), port, user.clone())) {
+                out.push(TargetUserWrite {
+                    name: name.clone(),
+                    host,
+                    port,
+                    user,
+                });
+            }
+        };
+        if !item.secret.target_users.is_empty() {
+            for e in &item.secret.target_users {
+                push(e.host.clone(), e.port, e.user.clone());
+            }
+        } else if let Some(user) = &item.secret.target_user {
+            if let Some((host, port)) = target_user_targets(&item.config).into_iter().next() {
+                push(host, port, user.clone());
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -467,11 +572,13 @@ mod tests {
     #[test]
     fn secret_hop_passwords_default_empty_and_roundtrip() {
         assert!(TunnelSecret::default().hop_passwords.is_empty());
+        assert!(TunnelSecret::default().target_users.is_empty());
 
         let secret = TunnelSecret {
             password: Some("p1".into()),
             target_user: None,
             hop_passwords: vec![Some("p1".into()), None],
+            target_users: Vec::new(),
         };
         let back: TunnelSecret =
             serde_json::from_str(&serde_json::to_string(&secret).unwrap()).unwrap();
@@ -498,6 +605,7 @@ mod tests {
             password: Some("first".into()),
             target_user: None,
             hop_passwords: vec![Some("first".into()), Some("second".into())],
+            target_users: Vec::new(),
         };
         let value = serde_json::to_value(&secret).unwrap();
 
@@ -553,8 +661,8 @@ mod tests {
     }
 
     #[test]
-    fn export_version_is_2() {
-        assert_eq!(EXPORT_VERSION, 2);
+    fn export_version_is_3() {
+        assert_eq!(EXPORT_VERSION, 3);
     }
 
     // ─── jump host library (B8) ─────────────────────────────────────────────
@@ -615,7 +723,7 @@ mod tests {
     }
 
     #[test]
-    fn read_import_rejects_version_3() {
+    fn read_import_accepts_version_3() {
         let dir = std::env::temp_dir().join("portunnel-transfer-tests");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("version-3.json");
@@ -624,10 +732,24 @@ mod tests {
             r#"{"format": "sshmgmt-tunnels", "version": 3, "exported_at": 0, "tunnels": []}"#,
         )
         .unwrap();
+        let file = read_import(&path).unwrap();
+        assert_eq!(file.version, 3);
+    }
+
+    #[test]
+    fn read_import_rejects_version_4() {
+        let dir = std::env::temp_dir().join("portunnel-transfer-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("version-4.json");
+        std::fs::write(
+            &path,
+            r#"{"format": "sshmgmt-tunnels", "version": 4, "exported_at": 0, "tunnels": []}"#,
+        )
+        .unwrap();
         match read_import(&path) {
             Err(Msg::ImportUnsupportedVersion { version, max_version }) => {
-                assert_eq!(version, 3);
-                assert_eq!(max_version, 2);
+                assert_eq!(version, 4);
+                assert_eq!(max_version, 3);
             }
             other => panic!("expected ImportUnsupportedVersion, got {other:?}"),
         }
@@ -794,7 +916,7 @@ mod tests {
         // Serialize → parse → plan against an empty local directory.
         let parsed: ExportFile =
             serde_json::from_str(&serde_json::to_string(&file).unwrap()).unwrap();
-        assert_eq!(parsed.version, 2);
+        assert_eq!(parsed.version, 3);
         let host_plan = plan_jump_host_import(&[], &parsed.jump_hosts);
         assert_eq!(host_plan.to_add.len(), 2);
         let (to_import, skipped, adopted) =
@@ -807,5 +929,300 @@ mod tests {
         assert_eq!(linked.jump_host, "dev-jump");
         assert_eq!(linked.jump_port, 2222);
         assert_eq!(linked.hops[0].user, "dev");
+    }
+
+    // ─── target user export/import (v3) ────────────────────────────────────
+
+    fn forward(
+        local_port: u16,
+        remote_host: &str,
+        remote_port: u16,
+        kind: ForwardKind,
+    ) -> ForwardSpec {
+        ForwardSpec {
+            local_port,
+            remote_host: remote_host.into(),
+            remote_port,
+            kind,
+            remote_bind: None,
+        }
+    }
+
+    fn tunnel_with_forwards(
+        id: &str,
+        name: &str,
+        forwards: Vec<ForwardSpec>,
+    ) -> TunnelConfig {
+        let mut cfg = config(id, name);
+        cfg.forwards = forwards;
+        cfg
+    }
+
+    fn entry(host: &str, port: u16, user: &str) -> TargetUserEntry {
+        TargetUserEntry {
+            host: host.into(),
+            port,
+            user: user.into(),
+        }
+    }
+
+    fn item_with_secret(
+        cfg: TunnelConfig,
+        target_user: Option<&str>,
+        target_users: Vec<TargetUserEntry>,
+    ) -> ExportedTunnel {
+        ExportedTunnel {
+            config: cfg,
+            secret: TunnelSecret {
+                password: None,
+                target_user: target_user.map(Into::into),
+                hop_passwords: Vec::new(),
+                target_users,
+            },
+        }
+    }
+
+    #[test]
+    fn target_user_targets_only_local_22_deduped() {
+        let cfg = tunnel_with_forwards(
+            "t",
+            "t",
+            vec![
+                forward(1000, "db1", 22, ForwardKind::Local),
+                forward(1001, "dyn", 22, ForwardKind::Dynamic),
+                forward(1002, "rem", 22, ForwardKind::Remote),
+                forward(1003, "db1", 22, ForwardKind::Local),
+                forward(1004, "web", 80, ForwardKind::Local),
+                forward(1005, "db2", 22, ForwardKind::Local),
+            ],
+        );
+        assert_eq!(
+            target_user_targets(&cfg),
+            vec![("db1".to_string(), 22), ("db2".to_string(), 22)]
+        );
+    }
+
+    #[test]
+    fn plan_target_user_export_filters_missing_users() {
+        let cfg = tunnel_with_forwards(
+            "t",
+            "t",
+            vec![
+                forward(1000, "db1", 22, ForwardKind::Local),
+                forward(1001, "db2", 22, ForwardKind::Local),
+                forward(1002, "web", 80, ForwardKind::Local),
+            ],
+        );
+        let plan = plan_target_user_export(&cfg, |host, port| {
+            if host == "db2" && port == 22 {
+                Some("ops".into())
+            } else {
+                None
+            }
+        });
+        assert_eq!(plan.entries, vec![entry("db2", 22, "ops")]);
+        // The first :22 target had no remembered user → legacy stays null.
+        assert_eq!(plan.legacy, None);
+    }
+
+    #[test]
+    fn plan_target_user_export_legacy_null_when_first_target_missing() {
+        let cfg = tunnel_with_forwards(
+            "t",
+            "t",
+            vec![
+                forward(1000, "db1", 22, ForwardKind::Local),
+                forward(1001, "db2", 22, ForwardKind::Local),
+            ],
+        );
+        let plan = plan_target_user_export(&cfg, |host, _| {
+            if host == "db1" {
+                None
+            } else {
+                Some("ops".into())
+            }
+        });
+        assert_eq!(plan.legacy, None);
+        assert_eq!(plan.entries, vec![entry("db2", 22, "ops")]);
+    }
+
+    #[test]
+    fn plan_target_user_export_looks_up_each_target_once() {
+        use std::cell::RefCell;
+        let calls = RefCell::new(Vec::new());
+        let cfg = tunnel_with_forwards(
+            "t",
+            "t",
+            vec![
+                forward(1000, "db1", 22, ForwardKind::Local),
+                forward(1001, "db1", 22, ForwardKind::Local),
+            ],
+        );
+        let plan = plan_target_user_export(&cfg, |host, port| {
+            calls.borrow_mut().push((host.to_string(), port));
+            Some("ops".into())
+        });
+        assert_eq!(calls.into_inner(), vec![("db1".to_string(), 22)]);
+        assert_eq!(plan.entries, vec![entry("db1", 22, "ops")]);
+        assert_eq!(plan.legacy.as_deref(), Some("ops"));
+    }
+
+    #[test]
+    fn plan_target_user_writes_prefers_multi_target() {
+        let cfg = tunnel_with_forwards(
+            "t",
+            "alpha",
+            vec![forward(1000, "db1", 22, ForwardKind::Local)],
+        );
+        let writes = plan_target_user_writes(&[item_with_secret(
+            cfg,
+            Some("legacy"),
+            vec![entry("db1", 22, "ops"), entry("db2", 2222, "admin")],
+        )]);
+        assert_eq!(
+            writes,
+            vec![
+                TargetUserWrite {
+                    name: "alpha".into(),
+                    host: "db1".into(),
+                    port: 22,
+                    user: "ops".into(),
+                },
+                TargetUserWrite {
+                    name: "alpha".into(),
+                    host: "db2".into(),
+                    port: 2222,
+                    user: "admin".into(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn plan_target_user_writes_falls_back_to_legacy_first_target() {
+        // Forward order: a non-22 target first, then two :22 targets. The
+        // legacy value belongs to the FIRST :22 target, not the first forward.
+        let cfg = tunnel_with_forwards(
+            "t",
+            "alpha",
+            vec![
+                forward(1000, "web", 80, ForwardKind::Local),
+                forward(1001, "db1", 22, ForwardKind::Local),
+                forward(1002, "db2", 22, ForwardKind::Local),
+            ],
+        );
+        let writes = plan_target_user_writes(&[item_with_secret(cfg, Some("ops"), Vec::new())]);
+        assert_eq!(
+            writes,
+            vec![TargetUserWrite {
+                name: "alpha".into(),
+                host: "db1".into(),
+                port: 22,
+                user: "ops".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn plan_target_user_writes_legacy_ignored_without_22_target() {
+        let cfg = tunnel_with_forwards(
+            "t",
+            "alpha",
+            vec![forward(1000, "web", 80, ForwardKind::Local)],
+        );
+        let writes = plan_target_user_writes(&[item_with_secret(cfg, Some("ops"), Vec::new())]);
+        assert!(writes.is_empty());
+    }
+
+    #[test]
+    fn plan_target_user_writes_skipped_tunnel_produces_nothing() {
+        // A conflicting id/name never reaches `to_import`, so nothing is
+        // written back for it — even when the file carries usernames.
+        let existing = vec![config("a", "alpha")];
+        let incoming = vec![item_with_secret(
+            config("a", "alpha"),
+            None,
+            vec![entry("db1", 22, "ops")],
+        )];
+        let (to_import, skipped) = split_new(&existing, &incoming);
+        assert_eq!(skipped.len(), 1);
+        assert!(plan_target_user_writes(&to_import).is_empty());
+    }
+
+    #[test]
+    fn plan_target_user_writes_dedupes_identical_triples() {
+        let cfg = tunnel_with_forwards(
+            "t",
+            "alpha",
+            vec![forward(1000, "db1", 22, ForwardKind::Local)],
+        );
+        let writes = plan_target_user_writes(&[item_with_secret(
+            cfg,
+            None,
+            vec![
+                entry("db1", 22, "ops"),
+                entry("db1", 22, "ops"),
+                entry("db1", 22, "admin"),
+            ],
+        )]);
+        assert_eq!(
+            writes,
+            vec![
+                TargetUserWrite {
+                    name: "alpha".into(),
+                    host: "db1".into(),
+                    port: 22,
+                    user: "ops".into(),
+                },
+                TargetUserWrite {
+                    name: "alpha".into(),
+                    host: "db1".into(),
+                    port: 22,
+                    user: "admin".into(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn target_users_defaults_empty_and_roundtrips() {
+        // v1/v2 files have no `target_users` field.
+        let secret: TunnelSecret =
+            serde_json::from_str(r#"{"password":"p","target_user":"u"}"#).unwrap();
+        assert!(secret.target_users.is_empty());
+
+        let secret = TunnelSecret {
+            password: None,
+            target_user: Some("ops".into()),
+            hop_passwords: Vec::new(),
+            target_users: vec![entry("db1", 22, "ops")],
+        };
+        let value = serde_json::to_value(&secret).unwrap();
+        assert_eq!(value["target_users"][0]["host"], "db1");
+        assert_eq!(value["target_users"][0]["port"], 22);
+        assert_eq!(value["target_users"][0]["user"], "ops");
+        let back: TunnelSecret =
+            serde_json::from_str(&serde_json::to_string(&secret).unwrap()).unwrap();
+        assert_eq!(back.target_users, vec![entry("db1", 22, "ops")]);
+    }
+
+    #[test]
+    fn v2_export_file_parses_without_target_users() {
+        let json = r#"{
+            "format": "sshmgmt-tunnels",
+            "version": 2,
+            "exported_at": 0,
+            "tunnels": [
+                { "config": {
+                    "id": "a", "name": "alpha", "raw_command": "ssh",
+                    "jump_user": "u", "jump_host": "h", "jump_port": 22,
+                    "forwards": [], "bind_all": false,
+                    "identity_file": null, "auto_reconnect": false
+                }, "secret": { "password": "p", "target_user": "u" } }
+            ]
+        }"#;
+        let file: ExportFile = serde_json::from_str(json).unwrap();
+        assert!(file.tunnels[0].secret.target_users.is_empty());
+        assert_eq!(file.tunnels[0].secret.target_user.as_deref(), Some("u"));
     }
 }
