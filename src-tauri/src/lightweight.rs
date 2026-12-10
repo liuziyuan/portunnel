@@ -8,7 +8,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
-use tauri::menu::CheckMenuItem;
+use tauri::menu::MenuItem;
 use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 
 use crate::model::Msg;
@@ -26,13 +26,28 @@ static WAS_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "macos")]
 const FULLSCREEN_EXIT_DELAY_MS: u64 = 600;
 
-/// Tray "lightweight mode" check item handle; replaced whenever the tray menu
-/// is rebuilt (the old handle goes stale).
+/// Tray "lightweight mode" item handle; replaced whenever the tray menu is
+/// rebuilt (the old handle goes stale).
+///
+/// The checkmark is part of the item text instead of a native
+/// `CheckMenuItem` state: the native mark did not render reliably in the
+/// macOS status menu, while a text prefix always shows.
 #[derive(Default)]
-pub struct LightweightMenuItem(pub Mutex<Option<CheckMenuItem<Wry>>>);
+pub struct LightweightMenuItem(pub Mutex<Option<MenuItem<Wry>>>);
 
 pub fn is_enabled() -> bool {
     ENABLED.load(Ordering::SeqCst)
+}
+
+/// Tray label with a leading checkmark while lightweight mode is on.
+/// Strips an existing prefix first so repeated syncs stay idempotent.
+pub fn menu_label(base: &str) -> String {
+    let base = base.strip_prefix("✓ ").unwrap_or(base);
+    if is_enabled() {
+        format!("✓ {base}")
+    } else {
+        base.to_string()
+    }
 }
 
 fn failed(e: impl std::fmt::Display) -> Msg {
@@ -97,7 +112,7 @@ fn finish_enter(app: &AppHandle, win: &WebviewWindow<Wry>) -> Result<(), Msg> {
     win.hide().map_err(failed)?;
     set_app_bar_visible(app, win, false)?;
     ENABLED.store(true, Ordering::SeqCst);
-    sync_check_item(app);
+    sync_menu_item(app);
     Ok(())
 }
 
@@ -128,7 +143,7 @@ fn leave(app: &AppHandle) -> Result<(), Msg> {
     }
 
     ENABLED.store(false, Ordering::SeqCst);
-    sync_check_item(app);
+    sync_menu_item(app);
 
     match first_error {
         Some(e) => Err(e),
@@ -213,7 +228,7 @@ pub fn ensure_visible(app: &AppHandle) -> Result<(), Msg> {
         // Restore the app-bar icon and the flag, but do not show/focus.
         let result = set_app_bar_visible(app, &win, true);
         ENABLED.store(false, Ordering::SeqCst);
-        sync_check_item(app);
+        sync_menu_item(app);
         return result;
     }
     apply(app, false)
@@ -233,11 +248,11 @@ pub fn toggle_window(app: &AppHandle) {
     }
 }
 
-/// Write the backend state back into the tray check item. Clone the handle and
-/// release the lock *before* `set_checked`: it dispatches to the main thread
-/// and waits, and the main thread may itself try to lock this state (deadlock).
-/// muda has already flipped the display state on click, so always re-sync.
-pub fn sync_check_item(app: &AppHandle) {
+/// Write the backend state back into the tray item text (leading checkmark).
+/// Clone the handle and release the lock *before* `set_text`: it dispatches to
+/// the main thread and waits, and the main thread may itself try to lock this
+/// state (deadlock).
+pub fn sync_menu_item(app: &AppHandle) {
     let item = {
         let state = app.state::<LightweightMenuItem>();
         let slot = match state.0.lock() {
@@ -247,8 +262,9 @@ pub fn sync_check_item(app: &AppHandle) {
         slot
     };
     if let Some(item) = item {
-        if let Err(e) = item.set_checked(is_enabled()) {
-            tracing::warn!("lightweight mode: failed to sync tray check item: {}", e);
+        let current = item.text().unwrap_or_default();
+        if let Err(e) = item.set_text(menu_label(&current)) {
+            tracing::warn!("lightweight mode: failed to sync tray item: {}", e);
         }
     }
 }

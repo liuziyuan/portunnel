@@ -154,7 +154,7 @@ cargo clippy --lib       # lint（manager.rs/parser.rs 有几条历史遗留的�
 - **不变式：窗口可见 ⇒ 不处于轻量模式。** 所有显示窗口的路径（托盘左键、菜单「显示主窗口」、Dock 图标 Reopen、密码请求）都必须退出轻量模式并恢复应用栏图标。
 - 关闭按钮 / ⌘W → `CloseRequested` 拦截（`api.prevent_close()`）后进入轻量模式：隐藏窗口、macOS Dock（Win/Linux 任务栏）图标消失，托盘保留，隧道继续运行。最小化 / ⌘M 只隐藏窗口、保留应用栏图标。
 - macOS 上必须使用自定义应用菜单（`build_app_menu`）：默认菜单的预定义 Quit 走 `terminate:`，会绕过所有退出钩子；自定义后 ⌘Q 只弹提示，⇧⌘Q 才退出。Edit / Window / Help 子菜单与固定 id 必须保留（复制粘贴、全屏依赖它们）。
-- 托盘「轻量模式」是 `CheckMenuItem`：muda 会先翻转显示状态再发事件，处理器必须以 `lightweight::is_enabled()` 为准，处理完调用 `sync_check_item` 回写；重建托盘菜单后旧句柄失效，必须覆盖 managed 状态里的句柄。
+- 托盘「轻量模式」用普通菜单项 + 文字前缀「✓」表示状态（`lightweight::menu_label` / `sync_menu_item`），不用原生 `CheckMenuItem`——后者在 macOS 状态栏菜单里的勾选标记不可靠。处理器以 `lightweight::is_enabled()` 为准，切换后同步文字；重建托盘菜单后旧句柄失效，必须覆盖 managed 状态里的句柄。
 - macOS 全屏时进入轻量模式：`set_fullscreen(false)` 是异步派发的，必须延迟约 600ms 再隐藏（代际计数作废待执行的隐藏），否则会残留空桌面；退出时恢复原全屏状态。
 - 隐藏期间收到密码请求：前端在 `onPasswordRequired` 调 `leaveLightweightMode`，后端 `ensure_visible` 再兜底唤出（原本可见时不抢焦点），避免密码框困在隐藏窗口里等满 5 分钟。
 - 全局菜单事件只能注册一个分发器（`on_menu_event` 同时接收应用菜单与托盘菜单事件），不要新增第二个。

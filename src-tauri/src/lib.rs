@@ -14,7 +14,7 @@ use manager::TunnelManager;
 use model::TunnelConfig;
 use store::load_tunnels;
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Manager, WindowEvent,
 };
@@ -262,19 +262,18 @@ pub(crate) fn build_tray_menu(
     l: &TrayLabels,
 ) -> tauri::Result<Menu<Wry>> {
     let show_item = MenuItem::with_id(app, "show", &l.show, true, None::<&str>)?;
-    let lightweight_item = CheckMenuItem::with_id(
+    let lightweight_item = MenuItem::with_id(
         app,
         "lightweight",
-        &l.lightweight,
+        lightweight::menu_label(&l.lightweight),
         true,
-        lightweight::is_enabled(),
         None::<&str>,
     )?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit", &l.quit, true, None::<&str>)?;
 
-    // A rebuilt menu invalidates the previous check-item handle, so always
-    // overwrite the managed slot with the new one.
+    // A rebuilt menu invalidates the previous item handle, so always overwrite
+    // the managed slot with the new one.
     let state = app.state::<lightweight::LightweightMenuItem>();
     if let Ok(mut slot) = state.0.lock() {
         *slot = Some(lightweight_item.clone());
@@ -322,12 +321,12 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             "show" => {
                 lightweight::apply_and_notify(app, false);
             }
-            // muda flips the check item's display state before emitting the
-            // event, so the backend flag is authoritative; re-sync afterwards.
+            // Toggle against the backend flag (authoritative) and re-sync the
+            // checkmark text afterwards.
             "lightweight" => {
                 let target = !lightweight::is_enabled();
                 lightweight::apply_and_notify(app, target);
-                lightweight::sync_check_item(app);
+                lightweight::sync_menu_item(app);
             }
             "quit" => app.exit(0),
             _ => {}
