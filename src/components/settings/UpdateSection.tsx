@@ -39,6 +39,7 @@ export default function UpdateSection({
   }, [notify]);
 
   const check = async (): Promise<void> => {
+    if (updateChecking) return;
     setResult(null);
     try {
       const update = await checkForUpdates();

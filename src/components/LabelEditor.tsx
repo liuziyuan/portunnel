@@ -146,7 +146,7 @@ export default function LabelEditor({ labels, onChange, suggestions }: Props) {
         <div className="label-editor__hint">{t("editor.labelsHint")}</div>
       )}
 
-      {availableSuggestions.length > 0 && (
+      {!atLimit && availableSuggestions.length > 0 && (
         <div className="label-editor__suggestions">
           <span className="label-editor__suggestions-label">
             {t("editor.labelsSuggestions")}

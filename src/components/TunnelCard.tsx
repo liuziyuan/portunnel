@@ -74,7 +74,7 @@ export default function TunnelCard({
         <div className="tunnel-card__route-row">
           <span className="tunnel-card__route-label">{t("table.listenPort")}</span>
           <span className="tunnel-card__route-value cell-line--accent">
-            {ports.shown.join(" · ")}
+            {ports.all.length === 0 ? "—" : ports.shown.join(" · ")}
             {ports.hidden > 0 && (
               <span className="cell-more" title={ports.all.join("\n")}>
                 {" "}
@@ -86,7 +86,7 @@ export default function TunnelCard({
         <div className="tunnel-card__route-row">
           <span className="tunnel-card__route-label">{t("table.target")}</span>
           <span className="tunnel-card__route-value">
-            {targets.shown.join(" · ")}
+            {targets.all.length === 0 ? "—" : targets.shown.join(" · ")}
             {targets.hidden > 0 && (
               <span className="cell-more" title={targets.all.join("\n")}>
                 {" "}
