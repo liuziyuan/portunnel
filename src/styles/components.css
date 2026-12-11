@@ -1675,6 +1675,21 @@
     width: 26px;
   }
 
+  /* The compact state column only fits the dot, so its header text would wrap
+     (zh) or clip (en). Hide the text visually while keeping it as the column's
+     accessible header. */
+  .col-state__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
   .col-labels {
     width: 96px;
   }

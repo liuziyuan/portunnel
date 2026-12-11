@@ -217,7 +217,13 @@ export default function TunnelTable({
     <table className="tunnel-table">
       <thead>
         <tr>
-          <th className="col-state">{t("table.state")}</th>
+          {/* Compact layout hides this label visually (the column only holds a
+              state dot); it stays in the accessibility tree as the column
+              header. Keeping the text in DOM avoids dropping the header for
+              screen readers. */}
+          <th className="col-state">
+            <span className="col-state__label">{t("table.state")}</span>
+          </th>
           <th className="col-name">{t("table.name")}</th>
           <th className="col-labels">{t("table.labels")}</th>
           <th className="col-port">{t("table.listenPort")}</th>
