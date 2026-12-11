@@ -19,6 +19,7 @@ import LabelEditor from "./LabelEditor";
 import JumpHostEditor from "./JumpHostEditor";
 import Overlay from "./Overlay";
 import Icon from "./Icon";
+import SelectField from "./SelectField";
 import {
   EMPTY_FORM_STATE,
   configToFormState,
@@ -588,24 +589,21 @@ export default function TunnelEditor({
 
             {formState.jumpMode === "library" ? (
               <div className="jump-picker">
-                <select
-                  className="select"
+                <SelectField
                   value={formState.jumpHostId}
-                  aria-required="true"
-                  aria-invalid={shownErrors("jumpHostId").length > 0}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    const host = jumpHosts.find((h) => h.id === id);
-                    updateForm(selectJumpHost(formState, host));
+                  options={[
+                    { value: "", label: t("editor.selectPlaceholder") },
+                    ...jumpHosts.map((h) => ({
+                      value: h.id,
+                      label: `${h.alias} · ${h.user}@${h.host}:${h.port}`,
+                    })),
+                  ]}
+                  onChange={(id) => {
+                    updateForm(selectJumpHost(formState, jumpHosts.find((h) => h.id === id)));
                   }}
-                >
-                  <option value="">{t("editor.selectPlaceholder")}</option>
-                  {jumpHosts.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.alias} · {h.user}@{h.host}:{h.port}
-                    </option>
-                  ))}
-                </select>
+                  required
+                  invalid={shownErrors("jumpHostId").length > 0}
+                />
                 <div className="jump-picker__actions">
                   <button
                     type="button"

@@ -6,6 +6,7 @@ import type { PasswordRequiredPayload, PublicKeyInfo } from "../api";
 import type { Notify } from "../App";
 import { renderMsg, toMessage } from "../i18n";
 import Overlay from "./Overlay";
+import SelectField from "./SelectField";
 interface Props {
   request: PasswordRequiredPayload;
   notify: Notify;
@@ -164,17 +165,14 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
 
           {canUpload && upload && (
             <div style={{ marginTop: 8 }}>
-              <select
-                className="select"
+              <SelectField
                 value={selectedKey}
-                onChange={(e) => setSelectedKey(e.target.value)}
-              >
-                {keys.map((k) => (
-                  <option key={k.path} value={k.path}>
-                    {k.name}{k.has_private ? "" : t("pw.noPrivateKeySuffix")}
-                  </option>
-                ))}
-              </select>
+                options={keys.map((k) => ({
+                  value: k.path,
+                  label: `${k.name}${k.has_private ? "" : t("pw.noPrivateKeySuffix")}`,
+                }))}
+                onChange={setSelectedKey}
+              />
               {fingerprint && (
                 <div style={{
                   marginTop: 6, fontSize: 11, color: "var(--muted)",
