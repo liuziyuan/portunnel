@@ -37,6 +37,86 @@
   cursor: not-allowed;
 }
 
+/* Custom select (SelectField): the trigger reuses the .select box; the list is
+   drawn by the app because native macOS popups anchor off by their own
+   checkmark gutter and ignore the theme. */
+.select-field__wrap {
+  position: relative;
+}
+
+.select-field {
+  display: block;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.select-field__value {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.select-menu {
+  position: fixed;
+  z-index: 120;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow-pop);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+}
+
+.select-menu__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.select-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 5px;
+  color: var(--fg);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.select-menu__item[data-active="true"] {
+  background: var(--surface-3);
+}
+
+.select-menu__item[aria-selected="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.select-menu__item--disabled {
+  color: var(--faint);
+  cursor: not-allowed;
+}
+
+.select-menu__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-menu__check {
+  flex: none;
+  color: var(--accent);
+}
+
 .input:disabled {
   color: var(--faint);
   cursor: not-allowed;
@@ -1593,6 +1673,21 @@
 
   .col-state {
     width: 26px;
+  }
+
+  /* The compact state column only fits the dot, so its header text would wrap
+     (zh) or clip (en). Hide the text visually while keeping it as the column's
+     accessible header. */
+  .col-state__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 
   .col-labels {

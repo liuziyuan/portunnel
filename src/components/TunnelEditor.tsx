@@ -13,11 +13,13 @@ import type { Notify } from "../App";
 import i18n, { renderMsg, toMessage } from "../i18n";
 import { normalizeLabels } from "../lib/labels";
 import { countJumpHostUsage } from "../lib/jumpHosts";
+import { findPortConflicts, type PortConflict } from "../lib/portConflicts";
 import { isRequiredError } from "../lib/requiredErrors";
 import LabelEditor from "./LabelEditor";
 import JumpHostEditor from "./JumpHostEditor";
 import Overlay from "./Overlay";
 import Icon from "./Icon";
+import SelectField from "./SelectField";
 import {
   EMPTY_FORM_STATE,
   configToFormState,
@@ -359,6 +361,25 @@ export default function TunnelEditor({
     return () => clearTimeout(timer);
   }, [rawCommand, activeTab]);
 
+  // Local-port conflicts are advisory only: a tunnel may be configured now and
+  // connected later, or only one of the two may ever be connected. They are
+  // surfaced after a successful save so a failed save never shows a warning
+  // about a config that was not written.
+  const notifyPortConflicts = (conflicts: PortConflict[]): void => {
+    const otherPairs = conflicts
+      .filter((c) => c.others.length > 0)
+      .map((c) => `${c.port} (${c.others.map((o) => o.name).join(", ")})`);
+    if (otherPairs.length > 0) {
+      notify("warn", i18n.t("editor.portConflictOthers", { pairs: otherPairs.join("; ") }));
+    }
+    const selfPorts = conflicts
+      .filter((c) => c.selfCount > 1)
+      .map((c) => String(c.port));
+    if (selfPorts.length > 0) {
+      notify("warn", i18n.t("editor.portConflictSelf", { ports: selfPorts.join(", ") }));
+    }
+  };
+
   // Shared save body; the command source differs per tab (see handleSave).
   // `link` carries the jump-host link metadata; omitted on the add-command
   // path, which the backend treats as explicit manual entry.
@@ -374,8 +395,13 @@ export default function TunnelEditor({
     const env = environment.trim().toUpperCase() || null;
     const normalizedLabels = normalizeLabels(labels);
     try {
+      let conflicts: PortConflict[] = [];
       if (isEdit) {
         const fresh = await parseCommand(cmd);
+        conflicts = findPortConflicts(
+          { id: editTarget.config.id, forwards: fresh.forwards },
+          tunnels,
+        );
         await updateTunnel({
           ...fresh,
           id: editTarget.config.id,
@@ -388,6 +414,14 @@ export default function TunnelEditor({
           identity_override: link?.identity_override ?? false,
         });
       } else {
+        // Best-effort check: a parse failure here is left to the backend, which
+        // parses the command again and reports the authoritative error.
+        try {
+          const parsed = await parseCommand(cmd);
+          conflicts = findPortConflicts({ forwards: parsed.forwards }, tunnels);
+        } catch {
+          /* backend re-parses on save */
+        }
         const wireLink: TunnelJumpLink | undefined = link
           ? {
               jump_host_id: link.jump_host_id,
@@ -405,6 +439,7 @@ export default function TunnelEditor({
         );
       }
       onSaved();
+      notifyPortConflicts(conflicts);
       onClose();
     } catch (e) {
       const msg = renderMsg(toMessage(e));
@@ -554,24 +589,21 @@ export default function TunnelEditor({
 
             {formState.jumpMode === "library" ? (
               <div className="jump-picker">
-                <select
-                  className="select"
+                <SelectField
                   value={formState.jumpHostId}
-                  aria-required="true"
-                  aria-invalid={shownErrors("jumpHostId").length > 0}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    const host = jumpHosts.find((h) => h.id === id);
-                    updateForm(selectJumpHost(formState, host));
+                  options={[
+                    { value: "", label: t("editor.selectPlaceholder") },
+                    ...jumpHosts.map((h) => ({
+                      value: h.id,
+                      label: `${h.alias} · ${h.user}@${h.host}:${h.port}`,
+                    })),
+                  ]}
+                  onChange={(id) => {
+                    updateForm(selectJumpHost(formState, jumpHosts.find((h) => h.id === id)));
                   }}
-                >
-                  <option value="">{t("editor.selectPlaceholder")}</option>
-                  {jumpHosts.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.alias} · {h.user}@{h.host}:{h.port}
-                    </option>
-                  ))}
-                </select>
+                  required
+                  invalid={shownErrors("jumpHostId").length > 0}
+                />
                 <div className="jump-picker__actions">
                   <button
                     type="button"
