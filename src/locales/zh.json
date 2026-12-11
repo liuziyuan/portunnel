@@ -173,6 +173,8 @@
     "identityOverride": "为此隧道指定其他私钥",
     "identityInheritHint": "继承时保存会写入跳板机的默认私钥；覆盖只影响这条隧道。",
     "identityMissing": "私钥文件不存在：{{path}}；该隧道连接时将无法使用它。",
+    "portConflictOthers": "本地端口已被其他隧道占用，同时连接会发生端口冲突：{{pairs}}。",
+    "portConflictSelf": "同一条隧道内多个转发规则使用了相同的本地端口：{{ports}}。",
     "jumpUserLabel": "跳板机用户名",
     "jumpUserPlaceholder": "登录跳板机的用户名",
     "jumpHostLabel": "跳板机地址",
