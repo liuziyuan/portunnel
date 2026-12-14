@@ -230,6 +230,7 @@
     "targetTitle": "🔐 Target host login",
     "hopTitle": "🔐 Hop {{hopIndex}}/{{hopTotal}} · {{host}}",
     "needPwTitle": "🔐 Password required",
+    "jumpTestTitle": "Verify jump host {{alias}}",
     "targetHostLabel": "Target host: ",
     "jumpHostLabel": "Jump host: ",
     "usernamePlaceholder": "Username",
@@ -268,7 +269,12 @@
     "jumpHostSyncFailed": "Failed to sync linked tunnels: {{detail}}",
     "versionFailed": "Failed to read the app version",
     "dataDirFailed": "Failed to read the data directory",
-    "quitHint": "To avoid accidental quits, use {{shortcut}} or the tray menu's \"Quit\" to exit."
+    "quitHint": "To avoid accidental quits, use {{shortcut}} or the tray menu's \"Quit\" to exit.",
+    "jumpTestVerified": "Connection test passed for \"{{alias}}\"",
+    "jumpTestFailed": "Connection test failed for \"{{alias}}\": {{reason}}",
+    "jumpPasswordCleared": "Cleared the saved password for \"{{alias}}\"",
+    "sshCopied": "SSH command copied",
+    "copyFailed": "Copy failed: {{detail}}"
   },
   "dialog": {
     "tunnelFilter": "SSH tunnel config"
@@ -326,7 +332,28 @@
       "portRange": "Port must be a number from 1 to 65535",
       "identityForbiddenChars": "Identity file path must not contain quotes or backslashes",
       "noteTooLong": "Note must be at most {{max}} characters"
-    }
+    },
+    "test": {
+      "col": "Test",
+      "run": "Test",
+      "cancel": "Cancel",
+      "running": "Testing…",
+      "verified": "Verified",
+      "failed": "Failed",
+      "untested": "Untested",
+      "disabledHint": "A test is already running or a password prompt is open",
+      "adviceTimeout": "Check your network/VPN and retry",
+      "adviceUnreachable": "Check the address and port, and confirm the SSH service is running",
+      "adviceAuth": "Check the username and password/key; re-enter if the password changed"
+    },
+    "menu": {
+      "copySsh": "Copy SSH command",
+      "manageKeys": "Manage keys",
+      "clearPassword": "Clear saved password",
+      "clearConfirm": "Clear the saved password for \"{{alias}}\"? You will be asked again on the next connection.",
+      "clearPasswordDisabled": "No password is saved for this jump host"
+    },
+    "saveAndTest": "Save & test"
   },
   "tray": {
     "show": "Show main window",

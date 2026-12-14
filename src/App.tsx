@@ -7,7 +7,7 @@ import {
   getGroupOrder, setGroupOrder as setGroupOrderAPI,
   getCollapsedGroups, setCollapsedGroups as setCollapsedGroupsAPI,
   getStartupWarning, listJumpHosts,
-  startJumpTest, cancelJumpTest, onJumpTestResult,
+  startJumpTest, cancelJumpTest, onJumpTestResult, clearJumpPassword,
   enterLightweightMode, leaveLightweightMode, minimizeToTray, quitApp,
 } from "./api";
 import type { PasswordRequiredPayload, NoticePayload } from "./api";
@@ -71,6 +71,7 @@ import {
   type TunnelFilter,
 } from "./lib/filtering";
 import { countJumpHostUsage, jumpHostById } from "./lib/jumpHosts";
+import { buildSshCommand } from "./lib/sshCommand";
 import { canExport } from "./lib/exportImport";
 
 // ─── Banner (toast) feedback ───────────────────────────────────────────────────
@@ -578,6 +579,47 @@ export default function App() {
     [pendingPassword, notify],
   );
 
+  // "Manage keys" (B9.2): open the panel and start a panel-mode test on the
+  // shared registry. The panel switches to ready when the verified event for
+  // this host arrives.
+  const openJumpKeysPanel = useCallback(
+    (host: JumpHost) => {
+      setOverlay(null);
+      setJumpKeysPanel(host);
+      startJumpTestFor(host, "panel");
+    },
+    [startJumpTestFor],
+  );
+
+  // B7.2: copy the standard ssh command; the command builder is the pure
+  // function under src/lib/sshCommand.ts.
+  const handleCopySsh = useCallback(
+    (host: JumpHost) => {
+      const cmd = buildSshCommand(host);
+      navigator.clipboard
+        .writeText(cmd)
+        .then(() => notify("success", i18n.t("banner.sshCopied")))
+        .catch((e) =>
+          notify("error", i18n.t("banner.copyFailed", { detail: String(e) })),
+        );
+    },
+    [notify],
+  );
+
+  // B8: clear the keychain password saved for this jump host (idempotent).
+  const handleClearJumpPassword = useCallback(
+    (host: JumpHost) => {
+      clearJumpPassword(host.id)
+        .then(() =>
+          notify("success", i18n.t("banner.jumpPasswordCleared", { alias: host.alias })),
+        )
+        .catch((e) =>
+          notify("error", renderMsg(toMessage(e))),
+        );
+    },
+    [notify],
+  );
+
   // Forgetting a deleted host's test state keeps the map from resurrecting a
   // stale badge when a host with the same id ever reappears (it cannot, but
   // the hygiene is free).
@@ -879,6 +921,10 @@ export default function App() {
                   key={host.id}
                   host={host}
                   usage={jumpHostUsage.get(host.id) ?? 0}
+                  testEntryDisabled={testEntryDisabled}
+                  onCopySsh={() => handleCopySsh(host)}
+                  onManageKeys={() => openJumpKeysPanel(host)}
+                  onClearPassword={() => handleClearJumpPassword(host)}
                   onDelete={(target) => setDeleteJumpHostTarget(target)}
                   onClose={closeOverlay}
                 />
@@ -912,9 +958,12 @@ export default function App() {
           }
           notify={notify}
           onClose={() => setJumpHostEditor(null)}
-          onSaved={() => {
+          onSaved={(result, opts) => {
             setJumpHostEditor(null);
             reload();
+            // B2.2: the save is committed before the test starts; a failing
+            // test never rolls the save back (B2.3).
+            if (opts?.thenTest) startJumpTestFor(result.host, "verify");
           }}
         />
       )}
@@ -933,6 +982,11 @@ export default function App() {
       {pendingPassword && (
         <PasswordModal
           request={pendingPassword}
+          alias={
+            pendingPassword.hostId
+              ? jumpHosts.find((h) => h.id === pendingPassword.hostId)?.alias
+              : undefined
+          }
           notify={notify}
           onClose={() => setPendingPassword(null)}
           onCancel={handlePasswordCancel}

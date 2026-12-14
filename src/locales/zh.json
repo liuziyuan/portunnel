@@ -230,6 +230,7 @@
     "targetTitle": "🔐 目标主机登录",
     "hopTitle": "🔐 第 {{hopIndex}}/{{hopTotal}} 跳 · {{host}}",
     "needPwTitle": "🔐 需要密码",
+    "jumpTestTitle": "验证跳板机 {{alias}}",
     "targetHostLabel": "内网目标主机：",
     "jumpHostLabel": "跳板机：",
     "usernamePlaceholder": "用户名",
@@ -268,7 +269,12 @@
     "jumpHostSyncFailed": "同步引用隧道失败：{{detail}}",
     "versionFailed": "读取应用版本号失败",
     "dataDirFailed": "读取数据目录失败",
-    "quitHint": "为防止误触，退出请使用 {{shortcut}} 或托盘菜单的「退出」。"
+    "quitHint": "为防止误触，退出请使用 {{shortcut}} 或托盘菜单的「退出」。",
+    "jumpTestVerified": "跳板机「{{alias}}」连接测试通过",
+    "jumpTestFailed": "跳板机「{{alias}}」连接测试失败：{{reason}}",
+    "jumpPasswordCleared": "已清除「{{alias}}」的记住密码",
+    "sshCopied": "SSH 命令已复制",
+    "copyFailed": "复制失败：{{detail}}"
   },
   "dialog": {
     "tunnelFilter": "SSH 隧道配置"
@@ -326,7 +332,28 @@
       "portRange": "端口必须是 1–65535 的数字",
       "identityForbiddenChars": "私钥路径不能包含引号或反斜杠字符",
       "noteTooLong": "备注最多 {{max}} 个字符"
-    }
+    },
+    "test": {
+      "col": "连接测试",
+      "run": "测试",
+      "cancel": "取消",
+      "running": "测试中…",
+      "verified": "已验证",
+      "failed": "失败",
+      "untested": "未测试",
+      "disabledHint": "已有测试进行中或密码弹窗未关闭",
+      "adviceTimeout": "请检查网络/VPN 后重试",
+      "adviceUnreachable": "请核对地址与端口，确认服务器 SSH 服务在运行",
+      "adviceAuth": "请核对用户名与密码/私钥；若密码已更改请重新输入"
+    },
+    "menu": {
+      "copySsh": "复制 SSH 命令",
+      "manageKeys": "管理公钥",
+      "clearPassword": "清除已存密码",
+      "clearConfirm": "确定清除「{{alias}}」记住的密码？清除后下次连接将重新询问。",
+      "clearPasswordDisabled": "该跳板机没有记住密码"
+    },
+    "saveAndTest": "保存并测试"
   },
   "tray": {
     "show": "显示主窗口",
