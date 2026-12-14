@@ -62,6 +62,7 @@
     "disconnect": "断开",
     "reconnect": "重连",
     "edit": "编辑",
+    "duplicate": "创建副本",
     "delete": "删除",
     "confirmDelete": "确认删除",
     "clearPassword": "清除已保存密码",
@@ -151,6 +152,7 @@
   "editor": {
     "editTitle": "编辑隧道",
     "addTitle": "新增隧道",
+    "duplicateName": "{{name}} 副本",
     "tabForm": "表单填写",
     "tabCommand": "粘贴命令",
     "tabLockedTitle": "该隧道包含多跳或非本地转发规则，请使用粘贴命令编辑",

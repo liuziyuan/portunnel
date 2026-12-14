@@ -62,6 +62,7 @@
     "disconnect": "Disconnect",
     "reconnect": "Reconnect",
     "edit": "Edit",
+    "duplicate": "Duplicate",
     "delete": "Delete",
     "confirmDelete": "Delete?",
     "clearPassword": "Clear saved password",
@@ -151,6 +152,7 @@
   "editor": {
     "editTitle": "Edit tunnel",
     "addTitle": "Add tunnel",
+    "duplicateName": "{{name}} copy",
     "tabForm": "Form",
     "tabCommand": "Paste command",
     "tabLockedTitle": "This tunnel has multi-hop or non-local forwards; edit it via \"Paste command\"",

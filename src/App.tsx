@@ -92,6 +92,16 @@ type OverlayState =
   | { type: "rowMenu"; tunnelId: string; anchor: DOMRect }
   | { type: "jumpHostRowMenu"; hostId: string; anchor: DOMRect };
 
+// Tunnel-editor lifecycle (C5), mirroring jumpHostEditor's { mode } shape:
+// add opens empty; edit/duplicate carry the prefill snapshot, but duplicate
+// saves through the add path as a brand-new tunnel. One null state closes the
+// editor, so every close path (Esc / cancel / save) converges on a single set
+// and nothing can be left behind (B7).
+type TunnelEditorState =
+  | { mode: "add" }
+  | { mode: "edit"; target: TunnelInfo }
+  | { mode: "duplicate"; source: TunnelInfo };
+
 type Page = BusinessPage | "settings";
 
 const AUTO_DISMISS_MS = 6000;
@@ -100,8 +110,7 @@ export default function App() {
   const { t } = useTranslation();
   const [tunnels, setTunnels] = useState<TunnelInfo[]>([]);
   const [jumpHosts, setJumpHosts] = useState<JumpHost[]>([]);
-  const [showEditor, setShowEditor] = useState(false);
-  const [editTarget, setEditTarget] = useState<TunnelInfo | null>(null);
+  const [tunnelEditor, setTunnelEditor] = useState<TunnelEditorState | null>(null);
   const [pendingPassword, setPendingPassword] = useState<PasswordRequiredPayload | null>(null);
   const [banners, setBanners] = useState<Banner[]>([]);
   const [groupOrder, setGroupOrder] = useState<string[]>([]);
@@ -476,8 +485,7 @@ export default function App() {
 
   const openAdd = () => {
     setOverlay(null);
-    setEditTarget(null);
-    setShowEditor(true);
+    setTunnelEditor({ mode: "add" });
   };
   const openSettings = (section: SettingsSection = "appearance") => {
     setOverlay(null);
@@ -649,7 +657,7 @@ export default function App() {
   // nested JumpHostEditor swallows Esc in capture phase, so this branch only
   // runs for the remaining surfaces.
   const dialogOpen =
-    showEditor ||
+    tunnelEditor !== null ||
     pendingPassword !== null ||
     jumpHostEditor !== null ||
     deleteJumpHostTarget !== null ||
@@ -703,14 +711,14 @@ export default function App() {
         // Keys panel: nulling unmounts it; the panel's cleanup invokes
         // close_jump_panel (which per JD2 also cancels a running test).
         if (jumpKeysPanel) { setJumpKeysPanel(null); break; }
-        if (showEditor) { setShowEditor(false); setEditTarget(null); break; }
+        if (tunnelEditor) { setTunnelEditor(null); break; }
         if (pendingPassword) { handlePasswordCancel(); break; }
         if (page === "settings") setPage(settingsReturnPage);
         break;
     }
   }, [
     dialogOpen, overlay, jumpHostEditor, deleteJumpHostTarget, jumpKeysPanel,
-    page, pendingPassword, showEditor, settingsReturnPage, notify,
+    page, pendingPassword, tunnelEditor, settingsReturnPage, notify,
     handlePasswordCancel,
   ]);
 
@@ -901,10 +909,10 @@ export default function App() {
                   tunnelId={overlay.tunnelId}
                   tunnelName={info.config.name}
                   onReconnect={() => handleReconnect(info.config.id)}
-                  onEdit={() => {
-                    setEditTarget(info);
-                    setShowEditor(true);
-                  }}
+                  onEdit={() => setTunnelEditor({ mode: "edit", target: info })}
+                  onDuplicate={() =>
+                    setTunnelEditor({ mode: "duplicate", source: info })
+                  }
                   onDelete={() => handleDelete(info.config.id)}
                   onClearPassword={() =>
                     handleClearPassword(info.config.id, info.config.name)
@@ -935,13 +943,19 @@ export default function App() {
         </FloatingLayer>
       )}
 
-      {showEditor && (
+      {tunnelEditor && (
         <TunnelEditor
-          editTarget={editTarget}
+          // Spread per mode so each union member gets its exact prop shape:
+          // edit carries `target`, duplicate carries `source`, add has none.
+          {...(tunnelEditor.mode === "add"
+            ? { mode: "add" as const }
+            : tunnelEditor.mode === "edit"
+              ? { mode: "edit" as const, target: tunnelEditor.target }
+              : { mode: "duplicate" as const, target: tunnelEditor.source })}
           tunnels={tunnels}
           jumpHosts={jumpHosts}
           notify={notify}
-          onClose={() => { setShowEditor(false); setEditTarget(null); }}
+          onClose={() => setTunnelEditor(null)}
           onSaved={reload}
           onJumpHostsChanged={reload}
         />
