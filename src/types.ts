@@ -258,6 +258,9 @@ export type JumpTestStatus = "idle" | "running" | "verified" | "failed";
 
 export interface JumpTestState {
   status: JumpTestStatus;
+  /** Outcome kind of the last result; kept so the row badge tooltip can
+   * show the kind-specific advice (B3.4). Set on failure results. */
+  kind?: JumpTestOutcomeKind;
   /** Full failure reason (failed status only). */
   message?: LocalizedMessage;
   /** Present on verified when the user asked for a pubkey upload. */

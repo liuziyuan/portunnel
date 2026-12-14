@@ -2032,7 +2032,7 @@ pub(crate) async fn write_authorized_keys(
 /// row/banners. Tests NEVER retry (no backoff loop in `run_jump_test`).
 pub(crate) fn classify_test_outcome(err: ConnectError) -> (&'static str, Option<Msg>) {
     match err {
-        ConnectError::Retriable(Msg::JumpConnectTimeout { .. }) => ("timeout", None),
+        ConnectError::Retriable(msg @ Msg::JumpConnectTimeout { .. }) => ("timeout", Some(msg)),
         ConnectError::Fatal(msg) => ("auth", Some(msg)),
         ConnectError::Retriable(msg) => ("unreachable", Some(msg)),
     }
@@ -2633,7 +2633,10 @@ mod tests {
         });
         let (kind, msg) = classify_test_outcome(err);
         assert_eq!(kind, "timeout");
-        assert!(msg.is_none());
+        assert!(
+            matches!(msg, Some(Msg::JumpConnectTimeout { .. })),
+            "timeout keeps its message so the failed row/banner can show it"
+        );
     }
 
     #[test]
