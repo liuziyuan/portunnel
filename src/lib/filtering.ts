@@ -130,11 +130,19 @@ function stateRank(state: TunnelState): number {
   }
 }
 
+/** Ordering inside a group: list prioritizes state, cards stay name-stable. */
+export type WithinGroupOrder = "state" | "name";
+
 /** Failed → connecting → connected → disconnected; ties by name (zh) (R7.1). */
-export function sortWithinGroup(items: readonly TunnelInfo[]): TunnelInfo[] {
+export function sortWithinGroup(
+  items: readonly TunnelInfo[],
+  order: WithinGroupOrder = "state",
+): TunnelInfo[] {
   return [...items].sort((a, b) => {
-    const rank = stateRank(a.state) - stateRank(b.state);
-    if (rank !== 0) return rank;
+    if (order === "state") {
+      const rank = stateRank(a.state) - stateRank(b.state);
+      if (rank !== 0) return rank;
+    }
     return a.config.name.localeCompare(b.config.name, "zh");
   });
 }
@@ -146,6 +154,7 @@ export function sortWithinGroup(items: readonly TunnelInfo[]): TunnelInfo[] {
 export function buildGroups(
   tunnels: readonly TunnelInfo[],
   groupOrder: readonly string[],
+  order: WithinGroupOrder = "state",
 ): ProjectGroup[] {
   const map = new Map<string, TunnelInfo[]>();
   for (const t of tunnels) {
@@ -161,7 +170,7 @@ export function buildGroups(
     .map(([key, items]) => ({
       key,
       isUngrouped: key === UNGROUPED_KEY,
-      items: sortWithinGroup(items),
+      items: sortWithinGroup(items, order),
     }))
     .sort((a, b) => {
       if (a.isUngrouped) return 1;
