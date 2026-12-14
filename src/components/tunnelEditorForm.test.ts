@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { JumpHost, TunnelConfig } from "../types";
 import {
   configToFormState,
+  duplicateFormState,
   formToCommand,
   formToJumpLink,
   matchJumpHostId,
@@ -213,5 +214,113 @@ describe("tunnelEditorForm jump host mode", () => {
     expect(matchJumpHostId("ops", "jump.example", 2222, [host()])).toBe("h1");
     expect(matchJumpHostId("ops", "jump.example", 22, [host()])).toBeNull();
     expect(matchJumpHostId("other", "jump.example", 2222, [host()])).toBeNull();
+  });
+});
+
+describe("duplicateFormState (clone prefill)", () => {
+  it("pure_local_config_matches_config_to_form_state_field_by_field", () => {
+    const cfg = config({
+      jump_host_id: "h1",
+      jump_host_manual: false,
+      identity_override: false,
+      identity_file: "/keys/host",
+      bind_all: true,
+      forwards: [
+        { local_port: 1, remote_host: "h", remote_port: 2, kind: "local" },
+        { local_port: 3, remote_host: "h2", remote_port: 4, kind: "local" },
+      ],
+    });
+    // Whole-object equality: any mismatch on any of the nine fields fails.
+    expect(duplicateFormState(cfg, [host()])).toEqual(
+      configToFormState(cfg, [host()]),
+    );
+  });
+
+  it("drops_non_local_forwards_keeping_local_relative_order", () => {
+    const state = duplicateFormState(
+      config({
+        forwards: [
+          { local_port: 5, remote_host: "a", remote_port: 1, kind: "dynamic" },
+          { local_port: 1, remote_host: "h", remote_port: 2, kind: "local" },
+          { local_port: 6, remote_host: "srv", remote_port: 22, kind: "remote" },
+          { local_port: 7, remote_host: "h3", remote_port: 3, kind: "local" },
+          { local_port: 8, remote_host: "x", remote_port: 9, kind: "future-kind" },
+        ],
+      }),
+      [],
+    );
+    expect(state.forwards).toEqual([
+      { localPort: "1", remoteHost: "h", remotePort: "2" },
+      { localPort: "7", remoteHost: "h3", remotePort: "3" },
+    ]);
+  });
+
+  it("empty_forwards_when_nothing_is_local_validation_blocks_the_save", () => {
+    const state = duplicateFormState(
+      config({
+        forwards: [
+          { local_port: 5, remote_host: "a", remote_port: 1, kind: "dynamic" },
+          { local_port: 6, remote_host: "srv", remote_port: 22, kind: "remote" },
+        ],
+      }),
+      [],
+    );
+    expect(state.forwards).toEqual([]);
+    // A locked-kind source yields a form that cannot save as-is: the empty
+    // forwards fail validation, so the save is intercepted (the user adds a
+    // rule or switches to the command tab, where the raw original lives).
+    expect(codes(state, [])).toContain("editor.validate.forwardsRequired");
+  });
+
+  it("restores_library_link_and_identity_mode", () => {
+    const linked = duplicateFormState(
+      config({
+        jump_host_id: "h1",
+        jump_host_manual: false,
+        identity_override: false,
+        identity_file: "/keys/host",
+      }),
+      [host()],
+    );
+    expect(linked.jumpMode).toBe("library");
+    expect(linked.jumpHostId).toBe("h1");
+    expect(linked.identityMode).toBe("inherit");
+
+    const override = duplicateFormState(
+      config({
+        jump_host_id: "h1",
+        jump_host_manual: false,
+        identity_override: true,
+        identity_file: "/keys/own",
+      }),
+      [host()],
+    );
+    expect(override.jumpMode).toBe("library");
+    expect(override.identityMode).toBe("override");
+  });
+
+  it("carries_bind_all_identity_file_and_first_hop_mirror_fields", () => {
+    const state = duplicateFormState(
+      config({
+        bind_all: true,
+        identity_file: "/keys/own",
+        jump_user: "mu",
+        jump_host: "mh",
+        jump_port: 2222,
+        hops: [
+          { user: "first", host: "first-host", port: 2201 },
+          { user: "second", host: "second-host", port: 2202 },
+        ],
+      }),
+      [],
+    );
+    expect(state.bindAll).toBe(true);
+    expect(state.identityFile).toBe("/keys/own");
+    // Multi-hop source: the legacy mirror fields (the first hop) are carried
+    // over unchanged; extra hops are not representable in the form.
+    expect(state.jumpMode).toBe("manual");
+    expect(state.jumpUser).toBe("mu");
+    expect(state.jumpHost).toBe("mh");
+    expect(state.jumpPort).toBe("2222");
   });
 });

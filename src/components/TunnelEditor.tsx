@@ -23,6 +23,7 @@ import SelectField from "./SelectField";
 import {
   EMPTY_FORM_STATE,
   configToFormState,
+  duplicateFormState,
   formToCommand,
   formToJumpLink,
   isFormBlank,
@@ -38,8 +39,10 @@ import {
   type JumpLinkMeta,
 } from "./tunnelEditorForm";
 
-interface Props {
-  editTarget: TunnelInfo | null; // null = add mode
+// Editor lifecycle passed from App: add opens empty, edit prefills and saves
+// over the target, duplicate prefills from the source snapshot but saves as a
+// brand-new tunnel through the add path (new id, stopped state).
+type Props = {
   tunnels: TunnelInfo[];
   jumpHosts: JumpHost[];
   notify: Notify;
@@ -47,7 +50,11 @@ interface Props {
   onSaved: () => void;
   /** Refresh the library after an inline add/edit of a jump host. */
   onJumpHostsChanged: () => void;
-}
+} & (
+  | { mode: "add" }
+  | { mode: "edit"; target: TunnelInfo }
+  | { mode: "duplicate"; target: TunnelInfo }
+);
 
 const TAB_STORAGE_KEY = "sshmgmt.editor.tab";
 
@@ -82,31 +89,43 @@ function canEditInForm(cfg: TunnelConfig): boolean {
   return cfg.forwards.every((f) => f.kind === "local");
 }
 
-export default function TunnelEditor({
-  editTarget,
-  tunnels,
-  jumpHosts,
-  notify,
-  onClose,
-  onSaved,
-  onJumpHostsChanged,
-}: Props) {
+export default function TunnelEditor(props: Props) {
   const { t } = useTranslation();
-  const isEdit = editTarget !== null;
-  // Editing an unsupported config must land on the command tab regardless
-  // of the remembered preference; the form tab is disabled for it below.
-  const formLocked = isEdit && !canEditInForm(editTarget.config);
+  const { tunnels, jumpHosts, notify, onClose, onSaved, onJumpHostsChanged } = props;
+  const { mode } = props;
+  // edit/duplicate carry the prefill source; add has none. Reading the mode
+  // off props keeps the union narrowed without a `!` assertion.
+  const target = props.mode === "add" ? undefined : props.target;
+  // Mount-time snapshot of the config the editor prefills from (the edit
+  // target or the duplicate source); useState initializers only run once.
+  const prefill = target?.config;
+  // Single discriminator for every derived behavior: title, save channel,
+  // command-tab link retention and auto-naming. Duplicate deliberately falls
+  // through to the add semantics wherever isEdit is false.
+  const isEdit = mode === "edit";
+  // The form tab is locked only when editing an unsupported config; a
+  // duplicate is always editable there (B5), so there is no mode check.
+  // (`target` is always set when isEdit holds; the undefined guard is a
+  // compile-time narrowing aid only.)
+  const formLocked = isEdit && target !== undefined && !canEditInForm(target.config);
   const [activeTab, setActiveTab] = useState<"form" | "command">(() =>
     formLocked ? "command" : readStoredTab(),
   );
 
-  const [rawCommand, setRawCommand] = useState(
-    isEdit ? editTarget.config.raw_command : ""
+  const [rawCommand, setRawCommand] = useState(prefill?.raw_command ?? "");
+  const [name, setName] = useState(
+    prefill
+      ? isEdit
+        ? prefill.name
+        // Clone prefill: "{source name} copy", localized when the editor
+        // opens; the snapshot keeps the suffix stable across later language
+        // switches.
+        : i18n.t("editor.duplicateName", { name: prefill.name })
+      : "",
   );
-  const [name, setName] = useState(isEdit ? editTarget.config.name : "");
-  const [group, setGroup] = useState(isEdit ? (editTarget.config.group ?? "") : "");
-  const [environment, setEnvironment] = useState(isEdit ? (editTarget.config.environment ?? "") : "");
-  const [labels, setLabels] = useState<string[]>(isEdit ? (editTarget.config.labels ?? []) : []);
+  const [group, setGroup] = useState(prefill ? (prefill.group ?? "") : "");
+  const [environment, setEnvironment] = useState(prefill ? (prefill.environment ?? "") : "");
+  const [labels, setLabels] = useState<string[]>(prefill ? (prefill.labels ?? []) : []);
   const [sshDir, setSshDir] = useState("");
   const [sshPaths, setSshPaths] = useState<string[]>([]);
   const [preview, setPreview] = useState<TunnelConfig | null>(null);
@@ -117,7 +136,13 @@ export default function TunnelEditor({
   // new form opens clean (no red borders); after that it updates live.
   const [submitted, setSubmitted] = useState(false);
   const [formState, setFormState] = useState<EditorFormState>(() =>
-    isEdit ? configToFormState(editTarget.config, jumpHosts) : EMPTY_FORM_STATE,
+    prefill
+      ? isEdit
+        ? configToFormState(prefill, jumpHosts)
+        // Clone prefill drops the forwards the form cannot express (-D/-R/
+        // unknown); the command tab still holds the raw original.
+        : duplicateFormState(prefill, jumpHosts)
+      : EMPTY_FORM_STATE,
   );
   // Nested jump host editor: rendered as a sibling overlay so this component
   // (and every unsaved form field) stays mounted (B12 / D7).
@@ -194,6 +219,16 @@ export default function TunnelEditor({
   function handleSwitchTab(tab: "form" | "command"): void {
     if (tab === activeTab) return;
     if (tab === "form" && formLocked) return;
+    if (mode === "duplicate") {
+      // Duplicate mode: both tabs hold independent snapshots of the source
+      // (form prefill vs. raw command). Switching is navigation only — no
+      // parse back-fill, no command rewrite — so the prefilled originals are
+      // never clobbered, and a locked-kind source can still enter the form.
+      setActiveTab(tab);
+      writeStoredTab(tab);
+      setCommandNote("");
+      return;
+    }
     setActiveTab(tab);
     writeStoredTab(tab);
     if (tab === "form") {
@@ -396,15 +431,15 @@ export default function TunnelEditor({
     const normalizedLabels = normalizeLabels(labels);
     try {
       let conflicts: PortConflict[] = [];
-      if (isEdit) {
+      if (isEdit && target) {
         const fresh = await parseCommand(cmd);
         conflicts = findPortConflicts(
-          { id: editTarget.config.id, forwards: fresh.forwards },
+          { id: target.config.id, forwards: fresh.forwards },
           tunnels,
         );
         await updateTunnel({
           ...fresh,
-          id: editTarget.config.id,
+          id: target.config.id,
           name: name || fresh.name,
           group: g,
           environment: env,
@@ -454,11 +489,11 @@ export default function TunnelEditor({
   // newly parsed first hop still matches it exactly; otherwise the explicit
   // edit switches the tunnel to manual entry (C-5/§5.6.3).
   const commandTabLink = async (): Promise<JumpLinkMeta | undefined> => {
-    if (!isEdit) return undefined;
-    const originalId = editTarget.config.jump_host_id;
+    if (!isEdit || !target) return undefined;
+    const originalId = target.config.jump_host_id;
     const linked =
       !!originalId &&
-      !editTarget.config.jump_host_manual &&
+      !target.config.jump_host_manual &&
       jumpHosts.some((h) => h.id === originalId);
     if (!linked) return { jump_host_manual: true, identity_override: false };
     const fresh = await parseCommand(rawCommand);
@@ -469,7 +504,7 @@ export default function TunnelEditor({
       return {
         jump_host_id: originalId ?? undefined,
         jump_host_manual: false,
-        identity_override: editTarget.config.identity_override ?? false,
+        identity_override: target.config.identity_override ?? false,
       };
     }
     return { jump_host_manual: true, identity_override: false };

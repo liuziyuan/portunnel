@@ -367,3 +367,22 @@ export function configToFormState(
     bindAll: cfg.bind_all,
   };
 }
+
+// Clone prefill: configToFormState with the forwards the form cannot express
+// (-D/-R/unknown kinds) dropped — the command tab keeps the raw original.
+export function duplicateFormState(
+  cfg: TunnelConfig,
+  hosts: readonly JumpHost[],
+): EditorFormState {
+  const base = configToFormState(cfg, hosts);
+  return {
+    ...base,
+    forwards: cfg.forwards
+      .filter((f) => f.kind === "local")
+      .map((f) => ({
+        localPort: String(f.local_port),
+        remoteHost: f.remote_host,
+        remotePort: String(f.remote_port),
+      })),
+  };
+}
