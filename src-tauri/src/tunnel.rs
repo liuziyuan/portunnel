@@ -2025,11 +2025,16 @@ pub(crate) async fn write_authorized_keys(
     Ok(())
 }
 
-/// Map a connect/auth error to the test outcome kind (B1.4). Network-level
-/// timeouts are `timeout`; explicit auth failure (and password-prompt
-/// cancel/timeout, which lands in Fatal) is `auth`; every other network or
-/// channel failure is `unreachable`. The original Msg travels back for the
-/// row/banners. Tests NEVER retry (no backoff loop in `run_jump_test`).
+/// Map a connect/auth error to the test outcome kind (B1.4). The 15s
+/// handshake timeout is `timeout`. Explicit auth failure is `auth`: that
+/// covers a rejected password AND a password prompt abandoned by its own
+/// 300s timeout — both come back as `!authed` and are wrapped in
+/// `Fatal(HopAuthFailed)`. A user-initiated cancel never reaches this
+/// function (the cancel branch of `run_jump_test` emits `cancelled`
+/// directly). Only russh-level errors escaping `password_phase` are wrapped
+/// into `Retriable(JumpPasswordPhaseError)` and classify as `unreachable`,
+/// next to the connect/channel failures. The original Msg travels back for
+/// the row/banners. Tests NEVER retry (no backoff loop in `run_jump_test`).
 pub(crate) fn classify_test_outcome(err: ConnectError) -> (&'static str, Option<Msg>) {
     match err {
         ConnectError::Retriable(msg @ Msg::JumpConnectTimeout { .. }) => ("timeout", Some(msg)),
