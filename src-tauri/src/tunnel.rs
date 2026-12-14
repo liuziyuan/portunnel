@@ -1823,6 +1823,259 @@ fn key_paths(identity_file: Option<&str>) -> Vec<String> {
         .collect()
 }
 
+// ─── Jump-host test helpers (authorized_keys + failure classification) ───────
+// `allow(dead_code)` below is temporary: the command layer wires these in S5
+// and the attributes are removed there (step-isolated rollback points).
+
+/// `true` when a line is a parseable authorized_keys key entry: non-empty,
+/// not a comment, first token looks like a key type (`ssh-`/`ecdsa-`/`sk-`
+/// prefix, covering `ssh-ed25519`, `ecdsa-sha2-*` and sk- variants), and the
+/// second token decodes as strict base64. Lines with an options prefix
+/// (`command="..." ssh-ed25519 AAA...`) fail the type check on purpose so
+/// they can never be selected for deletion (H1: unparseable lines are kept).
+fn is_parsable_key_line(line: &str) -> bool {
+    use base64::Engine as _;
+    let mut tokens = line.split_whitespace();
+    let Some(key_type) = tokens.next() else {
+        return false;
+    };
+    let Some(blob) = tokens.next() else {
+        return false;
+    };
+    // Anything after the blob is the comment; its presence is fine.
+    if !key_type.starts_with("ssh-")
+        && !key_type.starts_with("ecdsa-")
+        && !key_type.starts_with("sk-")
+    {
+        return false;
+    }
+    base64::engine::general_purpose::STANDARD.decode(blob).is_ok()
+}
+
+/// Parse a remote authorized_keys file into display entries (B9.3/H1).
+/// Empty lines and `#` comments are structural: they produce NO entry (the
+/// read-filter-write path preserves them via the raw content; the panel never
+/// shows them). Unparseable lines produce an entry with `parse_ok: false` and
+/// empty type/blob so the panel can show them verbatim and keep them
+/// undeletable. The raw line is kept byte-for-byte (minus the `\n`; a `\r`
+/// stays as-is so fingerprints compare against what the frontend sees).
+#[allow(dead_code)]
+pub(crate) fn parse_authorized_keys(raw: &str) -> Vec<crate::model::AuthorizedKeyEntry> {
+    use crate::model::AuthorizedKeyEntry;
+    let mut out = Vec::new();
+    for line in raw.split('\n') {
+        let bare = line.strip_suffix('\r').unwrap_or(line);
+        if bare.trim().is_empty() || bare.starts_with('#') {
+            continue; // structural line (blank or comment): not an entry
+        }
+        let parts: Vec<&str> = bare.split_whitespace().collect();
+        let key_type = parts.first().copied().unwrap_or("");
+        let blob = parts.get(1).copied().unwrap_or("");
+        let comment = if parts.len() > 2 {
+            parts[2..].join(" ")
+        } else {
+            String::new()
+        };
+        let parse_ok = is_parsable_key_line(bare);
+        out.push(AuthorizedKeyEntry {
+            line: line.to_string(),
+            key_type: if parse_ok { key_type.to_string() } else { String::new() },
+            blob_b64: if parse_ok { blob.to_string() } else { String::new() },
+            comment,
+            parse_ok,
+        });
+    }
+    out
+}
+
+/// Remove exactly the given whole lines from an authorized_keys file (A6).
+/// Matching is whole-line exact after `\r`-tolerance (a trailing `\r` on the
+/// remote line does not defeat a LF-only request). Lines that are not
+/// parseable key entries are ALWAYS kept even when listed — deleting a line
+/// the panel could not parse would silently drop configuration (H1). Empty
+/// lines, comments and every unlisted line are preserved byte-for-byte: no
+/// reordering, no re-encoding, nothing added or removed beyond the deleted
+/// lines and their newlines. Deleting every entry yields an empty string (a
+/// legal empty authorized_keys). Duplicate lines are all removed: repeated
+/// entries for the same key carry the same intent. Returns the new content
+/// and the number of removed lines.
+#[allow(dead_code)]
+pub(crate) fn filter_authorized_keys(raw: &str, remove_lines: &[String]) -> (String, usize) {
+    let mut removed = 0usize;
+    let mut kept: Vec<&str> = Vec::new();
+    for line in raw.split('\n') {
+        let bare = line.strip_suffix('\r').unwrap_or(line);
+        if remove_lines.iter().any(|r| r == bare) && is_parsable_key_line(bare) {
+            removed += 1;
+            continue;
+        }
+        kept.push(line);
+    }
+    (kept.join("\n"), removed)
+}
+
+/// Run one remote command, capture stdout and the exit status. The loop does
+/// NOT break on Eof: OpenSSH sends EOF before ExitStatus, and breaking early
+/// would miss failures (the same shape as `append_authorized_key` but strict).
+#[allow(dead_code)]
+async fn exec_capture(
+    session: &russh::client::Handle<SshClientHandler>,
+    cmd: &str,
+) -> Result<(String, Option<u32>)> {
+    let mut channel = session
+        .channel_open_session()
+        .await
+        .map_err(|e| anyhow!("open session channel: {}", e))?;
+    channel
+        .exec(true, cmd)
+        .await
+        .map_err(|e| anyhow!("exec failed: {}", e))?;
+    let mut stdout = Vec::new();
+    let mut status = None;
+    while let Some(msg) = channel.wait().await {
+        use russh::ChannelMsg;
+        match msg {
+            ChannelMsg::Data { data } => stdout.extend_from_slice(&data),
+            ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
+            _ => {}
+        }
+    }
+    Ok((String::from_utf8_lossy(&stdout).into_owned(), status))
+}
+
+/// Read the remote `~/.ssh/authorized_keys` verbatim (B9.2). The command
+/// appends a sentinel line; a read that dies mid-channel produces no sentinel
+/// and fails, which distinguishes "file missing/empty" (sentinel present,
+/// empty content) from a broken transport. No normalization: the raw content
+/// goes straight to the pure functions.
+#[allow(dead_code)]
+pub(crate) async fn read_authorized_keys(
+    session: &russh::client::Handle<SshClientHandler>,
+) -> Result<String> {
+    const MARKER: &str = "__PORTUNNEL_EOF__";
+    let (stdout, status) = exec_capture(
+        session,
+        "cat ~/.ssh/authorized_keys 2>/dev/null; echo __PORTUNNEL_EOF__",
+    )
+    .await?;
+    if status != Some(0) {
+        return Err(anyhow!("remote cat exited with {:?}", status));
+    }
+    let idx = stdout
+        .find(MARKER)
+        .ok_or_else(|| anyhow!("missing EOF marker; channel interrupted"))?;
+    Ok(stdout[..idx].to_string())
+}
+
+/// Atomically replace the remote `~/.ssh/authorized_keys` with `content`
+/// (B9.4/H3). The content travels over the channel's stdin — it never becomes
+/// part of the shell command, so no quoting/escaping exists to get wrong
+/// (D7). `umask 077` + `chmod 600` give the temp file the owner-only
+/// permission set sshd requires (600 always satisfies it; the historical
+/// per-bit mode is intentionally not replicated). `mv` within the same
+/// directory is an atomic rename: any failure before it leaves the original
+/// file untouched, and after it the replacement is already in effect. A `mv`
+/// failure can leave the `authorized_keys.portunnel.tmp` residue behind; the
+/// next write reuses the same name, and sshd ignores it.
+#[allow(dead_code)]
+pub(crate) async fn write_authorized_keys(
+    session: &russh::client::Handle<SshClientHandler>,
+    content: &str,
+) -> Result<()> {
+    const SCRIPT: &str = "umask 077; cat > ~/.ssh/authorized_keys.portunnel.tmp\nchmod 600 ~/.ssh/authorized_keys.portunnel.tmp\nmv -f ~/.ssh/authorized_keys.portunnel.tmp ~/.ssh/authorized_keys && echo __PORTUNNEL_OK__";
+    let mut channel = session
+        .channel_open_session()
+        .await
+        .map_err(|e| anyhow!("open session channel: {}", e))?;
+    channel
+        .exec(true, SCRIPT)
+        .await
+        .map_err(|e| anyhow!("exec failed: {}", e))?;
+    channel
+        .data(content.as_bytes())
+        .await
+        .map_err(|e| anyhow!("stdin write failed: {}", e))?;
+    channel
+        .eof()
+        .await
+        .map_err(|e| anyhow!("stdin close failed: {}", e))?;
+
+    let mut stdout = Vec::new();
+    let mut status = None;
+    while let Some(msg) = channel.wait().await {
+        use russh::ChannelMsg;
+        match msg {
+            ChannelMsg::Data { data } => stdout.extend_from_slice(&data),
+            ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
+            _ => {}
+        }
+    }
+    let output = String::from_utf8_lossy(&stdout);
+    if status != Some(0) {
+        return Err(anyhow!(
+            "remote write exited with {:?}; output: {}",
+            status,
+            output.trim()
+        ));
+    }
+    if !output.contains("__PORTUNNEL_OK__") {
+        return Err(anyhow!("remote write not confirmed; output: {}", output.trim()));
+    }
+    Ok(())
+}
+
+/// Map a connect/auth error to the test outcome kind (B1.4). Network-level
+/// timeouts are `timeout`; explicit auth failure (and password-prompt
+/// cancel/timeout, which lands in Fatal) is `auth`; every other network or
+/// channel failure is `unreachable`. The original Msg travels back for the
+/// row/banners. Tests NEVER retry (no backoff loop in `run_jump_test`).
+#[allow(dead_code)]
+pub(crate) fn classify_test_outcome(err: ConnectError) -> (&'static str, Option<Msg>) {
+    match err {
+        ConnectError::Retriable(Msg::JumpConnectTimeout { .. }) => ("timeout", None),
+        ConnectError::Fatal(msg) => ("auth", Some(msg)),
+        ConnectError::Retriable(msg) => ("unreachable", Some(msg)),
+    }
+}
+
+/// Verify that the private key at `path` can actually log in to `hop` (D9):
+/// a fresh connection (15s handshake timeout, same budget as the tunnel
+/// entry), the key loaded from disk, public-key auth only — no keychain read,
+/// no password prompt. Used by "upload & replace" before the old key may be
+/// deleted (B10.1). Errors come back as structured Msgs; a key that loads but
+/// is rejected returns `Ok(false)`.
+#[allow(dead_code)]
+pub(crate) async fn verify_private_key_login(
+    hop: &Hop,
+    private_key_path: &str,
+) -> std::result::Result<bool, Msg> {
+    let ssh_config = Arc::new(russh::client::Config {
+        keepalive_interval: Some(Duration::from_secs(15)),
+        keepalive_max: 3,
+        ..Default::default()
+    });
+    let (mut session, _disconnect_rx) = connect_jump_host(ssh_config, hop, None)
+        .await
+        .map_err(|e| match e {
+            ConnectError::Fatal(m) | ConnectError::Retriable(m) => m,
+        })?;
+    let load_result = russh_keys::load_secret_key(std::path::Path::new(private_key_path), None);
+    let outcome = match load_result {
+        Ok(kp) => try_publickey_auth(&mut session, &hop.user, kp, private_key_path, "jumptest")
+            .await
+            .map_err(|e| Msg::JumpReplaceLoginFailed {
+                detail: e.to_string(),
+            }),
+        Err(e) => Err(Msg::JumpReplaceLoginFailed {
+            detail: e.to_string(),
+        }),
+    };
+    let _ = session
+        .disconnect(russh::Disconnect::ByApplication, "", "en")
+        .await;
+    outcome
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2067,5 +2320,141 @@ mod tests {
         assert_eq!(v["source"], "jumpTest");
         assert_eq!(v["hostId"], "h1");
         assert_eq!(v["id"], "jumptest:h1");
+    }
+
+    // ─── authorized_keys parse + filter (A6, B9.3/B9.4/H1) ──────────────────
+
+    const K1: &str = "ssh-ed25519 AAAA k1@example";
+    const K2: &str = "ssh-rsa BBBB k2@example";
+
+    #[test]
+    fn parse_keeps_parseable_lines_and_flags_bad_ones() {
+        let raw = format!(
+            "# lead comment\n\n{K1}\ngarbage line no keys\ncommand=\"x\" {K1}\n{K2}\r\n"
+        );
+        let entries = parse_authorized_keys(&raw);
+        // Structural lines (comment/empty) produce no entry.
+        assert_eq!(entries.len(), 4);
+        assert!(entries[0].parse_ok);
+        assert_eq!(entries[0].line, K1);
+        assert_eq!(entries[0].key_type, "ssh-ed25519");
+        assert_eq!(entries[0].blob_b64, "AAAA");
+        assert_eq!(entries[0].comment, "k1@example");
+        // A token-less line is a failed entry, verbatim.
+        assert!(!entries[1].parse_ok);
+        assert_eq!(entries[1].line, "garbage line no keys");
+        // An options prefix fails the type check (must stay undeletable).
+        assert!(!entries[2].parse_ok);
+        assert_eq!(entries[2].key_type, "");
+        // CRLF: the raw line keeps its \r, matching happens on the bare line.
+        assert!(entries[3].parse_ok);
+        assert_eq!(entries[3].line, format!("{K2}\r"));
+    }
+
+    #[test]
+    fn parse_never_yields_entries_for_empty_or_comment_lines() {
+        let entries = parse_authorized_keys("# c\n\n   \n\r\n");
+        assert!(entries.is_empty());
+    }
+
+    /// A6-1: exact-line removal keeps every other byte intact.
+    #[test]
+    fn filter_removes_exact_line_and_keeps_rest_byte_for_byte() {
+        let raw = format!("{K1}\n# comment\n\n{K2}\n");
+        let (out, removed) =
+            filter_authorized_keys(&raw, &[K2.to_string()]);
+        assert_eq!(removed, 1);
+        assert_eq!(out, format!("{K1}\n# comment\n\n"));
+    }
+
+    /// A6-2: unparseable lines survive even when explicitly listed.
+    #[test]
+    fn filter_always_keeps_unparseable_lines_even_if_listed() {
+        let raw = format!("garbage line\n{K1}\ncommand=\"x\" {K1}\n");
+        let (out, removed) = filter_authorized_keys(
+            &raw,
+            &["garbage line".to_string(), K1.to_string()],
+        );
+        assert_eq!(removed, 1); // only the real key entry went away
+        assert_eq!(out, format!("garbage line\ncommand=\"x\" {K1}\n"));
+    }
+
+    /// A6-3: empty lines and comments survive — even when listed for removal
+    /// (they can never parse as key entries, so the filter keeps them).
+    #[test]
+    fn filter_keeps_blank_and_comment_lines() {
+        let raw = format!("# c\n\n{K1}\n\n# tail\n");
+        let (out, removed) = filter_authorized_keys(
+            &raw,
+            &["# c".to_string(), "".to_string(), K1.to_string()],
+        );
+        assert_eq!(removed, 1);
+        assert_eq!(out, "# c\n\n\n# tail\n");
+    }
+
+    /// A6-4: duplicate lines are all removed (same key, same intent).
+    #[test]
+    fn filter_removes_every_duplicate_of_a_listed_line() {
+        let raw = format!("{K1}\n{K1}\n{K2}\n");
+        let (out, removed) = filter_authorized_keys(&raw, &[K1.to_string()]);
+        assert_eq!(removed, 2);
+        assert_eq!(out, format!("{K2}\n"));
+    }
+
+    /// A6-5: deleting every entry yields an empty file (legal remotely).
+    #[test]
+    fn filter_to_empty_when_everything_is_removed() {
+        let raw = format!("{K1}\n{K2}\n");
+        let (out, removed) =
+            filter_authorized_keys(&raw, &[K1.to_string(), K2.to_string()]);
+        assert_eq!(removed, 2);
+        assert_eq!(out, "");
+    }
+
+    /// A6-6: a trailing \r on the remote line does not defeat an LF request.
+    #[test]
+    fn filter_matches_with_crlf_tolerance() {
+        let raw = format!("{K1}\r\n{K2}\r\n");
+        let (out, removed) = filter_authorized_keys(&raw, &[K1.to_string()]);
+        assert_eq!(removed, 1);
+        // Surviving lines keep their original bytes, \r included.
+        assert_eq!(out, format!("{K2}\r\n"));
+    }
+
+    // ─── test outcome classification (B1.4) ──────────────────────────────────
+
+    #[test]
+    fn classify_maps_handshake_timeout_to_timeout_kind() {
+        let err = ConnectError::Retriable(Msg::JumpConnectTimeout {
+            host: "h".into(),
+            port: 22,
+            timeout_secs: 15,
+        });
+        let (kind, msg) = classify_test_outcome(err);
+        assert_eq!(kind, "timeout");
+        assert!(msg.is_none());
+    }
+
+    #[test]
+    fn classify_maps_auth_failure_to_auth_kind_with_message() {
+        let err = ConnectError::Fatal(Msg::HopAuthFailed {
+            user: "u".into(),
+            host: "h".into(),
+            hop_index: None,
+            hop_total: None,
+        });
+        let (kind, msg) = classify_test_outcome(err);
+        assert_eq!(kind, "auth");
+        assert!(matches!(msg, Some(Msg::HopAuthFailed { .. })));
+    }
+
+    #[test]
+    fn classify_maps_other_network_errors_to_unreachable_kind() {
+        let err = ConnectError::Retriable(Msg::JumpConnectFailed {
+            detail: "refused".into(),
+        });
+        let (kind, msg) = classify_test_outcome(err);
+        assert_eq!(kind, "unreachable");
+        assert!(matches!(msg, Some(Msg::JumpConnectFailed { .. })));
     }
 }
