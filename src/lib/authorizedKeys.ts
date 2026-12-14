@@ -125,3 +125,29 @@ export function splitKeyLine(line: string): SplitKeyLine {
 export function isDeletableEntry(entry: AuthorizedKeyEntry): boolean {
   return entry.parse_ok;
 }
+
+// ─── Delete confirmation variant (B9.4) ─────────────────────────────────────
+
+export type DeleteConfirmVariant = "plain" | "default" | "all";
+
+/**
+ * Which delete confirmation copy the panel must show (B9.4): "all" when the
+ * selection covers every deletable entry, "default" when it contains the
+ * key of the current default private key — both carry the strong warning
+ * that the host could become unreachable if no password login remains — and
+ * "plain" otherwise. Pure and unit-testable (§5.7).
+ */
+export function deleteConfirmVariant(
+  selected: readonly string[],
+  entries: readonly AuthorizedKeyEntry[],
+  matches: ReadonlyMap<string, LocalKeyMatch>,
+): DeleteConfirmVariant {
+  const deletable = entries.filter((e) => e.parse_ok);
+  const coversAll =
+    deletable.length > 0 && deletable.every((e) => selected.includes(e.line));
+  if (coversAll) return "all";
+  if (selected.some((line) => matches.get(line)?.kind === "default")) {
+    return "default";
+  }
+  return "plain";
+}

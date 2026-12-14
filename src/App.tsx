@@ -46,6 +46,7 @@ import JumpHostsPage from "./components/JumpHostsPage";
 import JumpHostRowMenu from "./components/JumpHostRowMenu";
 import JumpHostEditor from "./components/JumpHostEditor";
 import DeleteJumpHostDialog from "./components/DeleteJumpHostDialog";
+import JumpKeysPanel from "./components/JumpKeysPanel";
 import PasswordModal from "./components/PasswordModal";
 import SettingsPage, {
   type SettingsSection,
@@ -990,6 +991,14 @@ export default function App() {
           notify={notify}
           onClose={() => setPendingPassword(null)}
           onCancel={handlePasswordCancel}
+        />
+      )}
+
+      {jumpKeysPanel && (
+        <JumpKeysPanel
+          host={jumpKeysPanel}
+          notify={notify}
+          onClose={() => setJumpKeysPanel(null)}
         />
       )}
     </div>

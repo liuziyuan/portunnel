@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_KEY_ORDER,
+  deleteConfirmVariant,
   isDeletableEntry,
   matchLocalKey,
   splitKeyLine,
@@ -131,5 +132,34 @@ describe("isDeletableEntry", () => {
         parse_ok: false,
       }),
     ).toBe(false);
+  });
+});
+
+// ─── deleteConfirmVariant (B9.4) ─────────────────────────────────────────────
+
+const ENTRIES = [
+  { line: "k1", key_type: "ssh-ed25519", blob_b64: "AAAA", comment: "", parse_ok: true },
+  { line: "k2", key_type: "ssh-rsa", blob_b64: "BBBB", comment: "", parse_ok: true },
+  { line: "bad", key_type: "", blob_b64: "", comment: "", parse_ok: false },
+];
+
+const MATCHES_DEFAULT = new Map([
+  ["k1", { kind: "default" as const }],
+  ["k2", { kind: "file" as const, name: "work.pub" }],
+  ["bad", { kind: "orphan" as const }],
+]);
+
+describe("deleteConfirmVariant", () => {
+  it("warns strongly when the selection covers every deletable entry", () => {
+    expect(deleteConfirmVariant(["k1", "k2"], ENTRIES, MATCHES_DEFAULT)).toBe("all");
+  });
+
+  it("warns strongly when the selection contains the default key", () => {
+    expect(deleteConfirmVariant(["k1"], ENTRIES, MATCHES_DEFAULT)).toBe("default");
+  });
+
+  it("uses the plain copy otherwise (unparseable rows never count)", () => {
+    expect(deleteConfirmVariant(["k2"], ENTRIES, MATCHES_DEFAULT)).toBe("plain");
+    expect(deleteConfirmVariant(["bad"], ENTRIES, MATCHES_DEFAULT)).toBe("plain");
   });
 });

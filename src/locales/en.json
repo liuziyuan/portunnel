@@ -274,7 +274,10 @@
     "jumpTestFailed": "Connection test failed for \"{{alias}}\": {{reason}}",
     "jumpPasswordCleared": "Cleared the saved password for \"{{alias}}\"",
     "sshCopied": "SSH command copied",
-    "copyFailed": "Copy failed: {{detail}}"
+    "copyFailed": "Copy failed: {{detail}}",
+    "jumpKeysDeleted": "Removed {{removed}} remote key(s) ({{before}} before, {{after}} after)",
+    "jumpKeyUploaded": "Uploaded {{name}} to the remote authorized_keys",
+    "jumpReplaceFailed": "Upload & replace did not complete"
   },
   "dialog": {
     "tunnelFilter": "SSH tunnel config"
@@ -353,7 +356,36 @@
       "clearConfirm": "Clear the saved password for \"{{alias}}\"? You will be asked again on the next connection.",
       "clearPasswordDisabled": "No password is saved for this jump host"
     },
-    "saveAndTest": "Save & test"
+    "saveAndTest": "Save & test",
+    "keys": {
+      "title": "Manage keys — {{alias}}",
+      "authenticating": "Connecting to the jump host…",
+      "loading": "Reading the remote authorized_keys…",
+      "retry": "Retry",
+      "close": "Close",
+      "cancelled": "Panel login was cancelled",
+      "empty": "The remote authorized_keys is empty or missing",
+      "colType": "Type",
+      "colFingerprint": "Fingerprint",
+      "colComment": "Comment",
+      "colMatch": "Local match",
+      "matchDefault": "This is the current default private key",
+      "matchFile": "Matches local {{name}}",
+      "matchOrphan": "No local match (orphan)",
+      "unparsed": "Unparseable, cannot be deleted",
+      "fpUnavailable": "Fingerprint unavailable",
+      "deleteConfirmPlain": "Delete the {{count}} selected key(s) from the remote?",
+      "deleteWarnDefault": "Warning: the selection contains the key of the current default private key. If the host has no working password login afterwards, you will lose access entirely. Delete anyway?",
+      "deleteWarnAll": "Warning: this deletes ALL keys. If the host has no working password login afterwards, you will lose access entirely. Delete anyway?",
+      "deleteBtn": "Delete selected ({{count}})",
+      "deleteGone": "The selected keys no longer exist; refresh and try again",
+      "uploadBtn": "Upload public key",
+      "uploadDuplicate": "That key already exists on the remote; nothing was written",
+      "replaceBtn": "Upload & replace",
+      "replaceSelectOne": "Select exactly one remote key in the list to replace",
+      "replaceConfirm": "The new key is appended first, then a real login attempt is made with it; the old key is deleted only after a successful login. Continue?",
+      "replaceDone": "Login with the new key verified; the old key was removed"
+    }
   },
   "tray": {
     "show": "Show main window",
