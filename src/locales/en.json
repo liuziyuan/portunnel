@@ -347,7 +347,8 @@
       "disabledHint": "A test is already running or a password prompt is open",
       "adviceTimeout": "Check your network/VPN and retry",
       "adviceUnreachable": "Check the address and port, and confirm the SSH service is running",
-      "adviceAuth": "Check the username and password/key; re-enter if the password changed"
+      "adviceAuth": "Check the username and password/key; re-enter if the password changed",
+      "retestHint": "Running the test again updates the row status"
     },
     "menu": {
       "copySsh": "Copy SSH command",

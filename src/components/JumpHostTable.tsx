@@ -158,9 +158,13 @@ export default function JumpHostTable({
                   className="btn btn--ghost btn--sm"
                   disabled={!running && testEntryDisabled}
                   title={
-                    !running && testEntryDisabled
-                      ? t("jumpHosts.test.disabledHint")
-                      : undefined
+                    running
+                      ? undefined
+                      : testEntryDisabled
+                        ? t("jumpHosts.test.disabledHint")
+                        : (jumpTestStates.get(host.id)?.status ?? "idle") !== "idle"
+                          ? t("jumpHosts.test.retestHint")
+                          : undefined
                   }
                   onClick={() =>
                     running ? onCancelTest(host.id) : onTest(host, "verify")

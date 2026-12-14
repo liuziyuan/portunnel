@@ -347,7 +347,8 @@
       "disabledHint": "已有测试进行中或密码弹窗未关闭",
       "adviceTimeout": "请检查网络/VPN 后重试",
       "adviceUnreachable": "请核对地址与端口，确认服务器 SSH 服务在运行",
-      "adviceAuth": "请核对用户名与密码/私钥；若密码已更改请重新输入"
+      "adviceAuth": "请核对用户名与密码/私钥；若密码已更改请重新输入",
+      "retestHint": "再次测试将更新该行状态"
     },
     "menu": {
       "copySsh": "复制 SSH 命令",
