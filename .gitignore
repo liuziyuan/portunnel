@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Pipeline worktrees (created by /pipeline)
+.worktrees
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
