@@ -211,6 +211,12 @@ export type Msg =
   | { code: "jumpHostSyncFailed"; params: { detail: string } }
   | { code: "jumpHostMigrationFailed"; params: { detail: string } }
   | { code: "jumpHostIdentityMissing"; params: { path: string } }
+  | { code: "jumpTestAlreadyRunning"; params: { alias: string } }
+  | { code: "jumpPanelNotOpen" }
+  | { code: "authorizedKeysReadFailed"; params: { detail: string } }
+  | { code: "authorizedKeysWriteFailed"; params: { detail: string } }
+  | { code: "jumpReplaceNoPrivateKey"; params: { name: string } }
+  | { code: "jumpReplaceLoginFailed"; params: { detail: string } }
   | { code: "trayMissing" }
   | { code: "trayUpdateFailed"; params: { detail: string } }
   | { code: "mainWindowMissing" }
@@ -239,4 +245,63 @@ export type TunnelState =
 export interface TunnelInfo {
   config: TunnelConfig;
   state: TunnelState;
+}
+
+// ─── Jump-host test & authorized-keys panel ─────────────────────────────────
+// Field-identical with the Rust structs in src-tauri/src/model.rs (C4).
+
+/** What a jump-host test is for: verify = test-and-drop; panel = keys panel session. */
+export type JumpTestMode = "verify" | "panel";
+
+/** Four-state row badge, B3.1. Pure frontend state; never persisted (B3.2). */
+export type JumpTestStatus = "idle" | "running" | "verified" | "failed";
+
+export interface JumpTestState {
+  status: JumpTestStatus;
+  /** Full failure reason (failed status only). */
+  message?: LocalizedMessage;
+  /** Present on verified when the user asked for a pubkey upload. */
+  pubkey_uploaded?: boolean;
+}
+
+/** Outcome kinds pushed on `jump://test-result` (backend `run_jump_test`). */
+export type JumpTestOutcomeKind =
+  | "verified"
+  | "timeout"
+  | "unreachable"
+  | "auth"
+  | "cancelled"
+  | "failed";
+
+export interface JumpTestOutcome {
+  kind: JumpTestOutcomeKind;
+  /** Structured failure reason; absent on verified/cancelled. */
+  message?: LocalizedMessage;
+  /** Present on verified when a pubkey upload was requested. */
+  pubkey_uploaded?: boolean;
+}
+
+/** One line of the remote authorized_keys, kept verbatim (H1). */
+export interface AuthorizedKeyEntry {
+  line: string;
+  key_type: string;
+  blob_b64: string;
+  comment: string;
+  parse_ok: boolean;
+}
+
+export interface AuthorizedKeysDeleteResult {
+  removed: number;
+  before: number;
+  after: number;
+}
+
+export interface AuthorizedKeyUploadResult {
+  added: boolean;
+}
+
+export interface AuthorizedKeyReplaceResult {
+  replaced: boolean;
+  new_key_added: boolean;
+  warning?: LocalizedMessage | null;
 }
