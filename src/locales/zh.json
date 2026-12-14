@@ -130,15 +130,15 @@
     "failedTooltip": "失败：{{reason}}"
   },
   "forward": {
-    "remote": "远端 {{bind}}:{{port}}",
+    "remote": "远端 {{bind}}{{port}}",
     "dynamicAlloc": "（服务器动态分配）",
     "unknown": "未知转发类型",
     "socks": "SOCKS 代理"
   },
   "forwardDesc": {
-    "dynamic": "本地 :{{localPort}} → SOCKS 代理（跳板侧解析域名）",
-    "remote": "服务器 {{bind}}:{{listenPort}} → 本地 {{targetHost}}:{{targetPort}}",
-    "local": "本地 :{{localPort}} → {{targetHost}}:{{targetPort}}",
+    "dynamic": "本地 {{localPort}} → SOCKS 代理（跳板侧解析域名）",
+    "remote": "服务器 {{bind}}{{listenPort}} → 本地 {{targetHost}}:{{targetPort}}",
+    "local": "本地 {{localPort}} → {{targetHost}}:{{targetPort}}",
     "unknown": "未知转发类型（当前版本不支持）"
   },
   "preview": {

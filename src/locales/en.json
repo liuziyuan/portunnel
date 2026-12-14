@@ -130,15 +130,15 @@
     "failedTooltip": "Failed: {{reason}}"
   },
   "forward": {
-    "remote": "Remote {{bind}}:{{port}}",
+    "remote": "Remote {{bind}}{{port}}",
     "dynamicAlloc": " (server-assigned)",
     "unknown": "Unknown forward type",
     "socks": "SOCKS proxy"
   },
   "forwardDesc": {
-    "dynamic": "Local :{{localPort}} → SOCKS proxy (resolved on the jump host)",
-    "remote": "Server {{bind}}:{{listenPort}} → local {{targetHost}}:{{targetPort}}",
-    "local": "Local :{{localPort}} → {{targetHost}}:{{targetPort}}",
+    "dynamic": "Local {{localPort}} → SOCKS proxy (resolved on the jump host)",
+    "remote": "Server {{bind}}{{listenPort}} → local {{targetHost}}:{{targetPort}}",
+    "local": "Local {{localPort}} → {{targetHost}}:{{targetPort}}",
     "unknown": "Unknown forward type (not supported by this version)"
   },
   "preview": {
