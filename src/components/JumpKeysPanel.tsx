@@ -64,9 +64,21 @@ export default function JumpKeysPanel({ host, notify, onClose }: Props) {
   // Single close path: the panel unmounts (Esc, ✕, retry view) and the
   // cleanup closes the backend session — close_jump_panel also cancels a
   // still-running test for this host (JD2), so nothing outlives the panel.
+  //
+  // StrictMode dev double-mounts (setup → cleanup → setup) and that FIRST
+  // synthetic cleanup must not close the session, or a freshly opened panel
+  // would cancel its own login before it started. The check is deferred one
+  // macrotask: React re-runs setup synchronously after the synthetic
+  // cleanup, so `alive` is true again by the time this runs — only a REAL
+  // unmount (no re-setup follows) still closes the panel, keeping S11's
+  // "close always calls close_jump_panel" criterion intact in production.
   useEffect(() => {
+    let alive = true;
     return () => {
-      closeJumpPanel(host.id).catch(() => {});
+      alive = false;
+      setTimeout(() => {
+        if (!alive) closeJumpPanel(host.id).catch(() => {});
+      }, 0);
     };
   }, [host.id]);
 
