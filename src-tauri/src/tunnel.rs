@@ -126,7 +126,7 @@ pub(crate) fn emit_notice(app: &tauri::AppHandle, id: &str, level: &str, msg: &M
 /// with a red Failed state and do NOT trigger auto-reconnect; Retriable errors
 /// (network/session drops) go through the normal backoff-reconnect path.
 #[derive(Debug)]
-enum ConnectError {
+pub(crate) enum ConnectError {
     /// Do not reconnect. Carries the structured message shown on the red light.
     Fatal(Msg),
     /// Reconnect with backoff (if auto_reconnect is on).
@@ -135,10 +135,27 @@ enum ConnectError {
 
 /// Result of authenticating one session. `pubkey_uploaded` is None when no
 /// upload was requested, Some(true/false) for success/failure of the upload.
-struct AuthOutcome {
-    authed: bool,
-    pubkey_uploaded: Option<bool>,
+pub(crate) struct AuthOutcome {
+    pub(crate) authed: bool,
+    pub(crate) pubkey_uploaded: Option<bool>,
 }
+
+/// Where a password prompt originates (D5). Carried down to
+/// `password_payload` so the event carries explicit `source`/`hostId` fields
+/// and the frontend can route Cancel (B5.2: jump-test cancel must NEVER go
+/// through `disconnect_tunnel`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PwCtx<'a> {
+    /// `"tunnel"` or `"jumpTest"`.
+    pub source: &'a str,
+    /// Jump-host library id; Some only for jump-test prompts (D5).
+    pub host_id: Option<&'a str>,
+}
+
+pub(crate) const PW_SOURCE_TUNNEL: &str = "tunnel";
+/// Temporary `allow` — the jump-test path (S5) takes this into use.
+#[allow(dead_code)]
+pub(crate) const PW_SOURCE_JUMP_TEST: &str = "jumpTest";
 
 /// An authenticated jump chain plus what the forwarding layer needs.
 /// `chain` is ordered entry hop → final hop; all forwarding uses the final
@@ -793,150 +810,21 @@ async fn establish_session(
             None
         };
 
-        // Phase 1: a fresh connection that only tries local key files. The
-        // entry hop connects directly; later hops open a channel over the
-        // already-authenticated chain.
-        let opened =
-            open_hop_connection(chain.last(), hop, ssh_config.clone(), hop_forward_tx.clone())
-                .await;
-        let (mut session, mut disconnect_rx) = match opened {
-            Ok(v) => v,
-            Err(e) => {
-                disconnect_chain_reverse(&chain).await;
-                return Err(e);
-            }
-        };
-
-        let mut pubkey_authed = false;
-        for key_path in key_paths(config.identity_file.as_deref()) {
-            let p = std::path::Path::new(&key_path);
-            if !p.exists() {
-                continue;
-            }
-            match russh_keys::load_secret_key(p, None) {
-                Ok(kp) => {
-                    match try_publickey_auth(&mut session, &hop.user, kp, &key_path, "jump").await
-                    {
-                        Ok(true) => {
-                            pubkey_authed = true;
-                            break;
-                        }
-                        Ok(false) => {}
-                        Err(e) => {
-                            let _ = session
-                                .disconnect(russh::Disconnect::ByApplication, "", "en")
-                                .await;
-                            disconnect_chain_reverse(&chain).await;
-                            return Err(ConnectError::Retriable(Msg::JumpKeyAuthError {
-                                detail: e.to_string(),
-                            }));
-                        }
-                    }
-                }
-                Err(e) => tracing::debug!("Cannot load key {}: {}", key_path, e),
-            }
-        }
-
-        let outcome = if pubkey_authed {
-            AuthOutcome {
-                authed: true,
-                pubkey_uploaded: None,
-            }
-        } else {
-            // Phase 2: retire the key-only connection and open a brand-new one
-            // (fresh TCP+SSH for the entry hop, a new channel through the same
-            // previous hops otherwise) so the password attempt gets a clean
-            // MaxAuthTries budget. Whether phase 1 merely refused every key or
-            // was disconnected outright, this mirrors a second ssh invocation.
-            let _ = session
-                .disconnect(russh::Disconnect::ByApplication, "", "en")
-                .await;
-            match open_hop_connection(chain.last(), hop, ssh_config.clone(), hop_forward_tx).await
-            {
-                Ok((s2, rx2)) => {
-                    session = s2;
-                    disconnect_rx = rx2;
-                }
-                Err(e) => {
-                    disconnect_chain_reverse(&chain).await;
-                    return Err(e);
-                }
-            }
-
-            match password_phase(
-                &mut session,
-                Some(hop.user.as_str()),
-                &hop.host,
-                hop.port,
-                "jump",
-                &config.id,
-                password_senders,
-                app,
-                hop_ctx,
-            )
-            .await
-            {
-                Ok(o) => o,
-                Err(e) => {
-                    let _ = session
-                        .disconnect(russh::Disconnect::ByApplication, "", "en")
-                        .await;
-                    disconnect_chain_reverse(&chain).await;
-                    return Err(ConnectError::Retriable(Msg::JumpPasswordPhaseError {
-                        detail: e.to_string(),
-                    }));
-                }
-            }
-        };
-
-        if !outcome.authed {
-            // Wrong credentials on this hop — stop, don't loop the prompt.
-            let _ = session
-                .disconnect(russh::Disconnect::ByApplication, "", "en")
-                .await;
-            disconnect_chain_reverse(&chain).await;
-            return Err(ConnectError::Fatal(hop_auth_failure_msg(
-                idx,
-                total,
-                &hop.user,
-                &hop.host,
-            )));
-        }
-        match outcome.pubkey_uploaded {
-            Some(true) => {
-                let msg = if total == 1 {
-                    Msg::PubkeyUploaded {
-                        host: hop.host.clone(),
-                        hop_index: None,
-                        hop_total: None,
-                    }
-                } else {
-                    Msg::PubkeyUploaded {
-                        host: hop.host.clone(),
-                        hop_index: Some(idx + 1),
-                        hop_total: Some(total),
-                    }
-                };
-                emit_notice(app, &config.id, "success", &msg);
-            }
-            Some(false) => {
-                let msg = if total == 1 {
-                    Msg::PubkeyUploadFailed {
-                        host: hop.host.clone(),
-                        hop_index: None,
-                        hop_total: None,
-                    }
-                } else {
-                    Msg::PubkeyUploadFailed {
-                        host: hop.host.clone(),
-                        hop_index: Some(idx + 1),
-                        hop_total: Some(total),
-                    }
-                };
-                emit_notice(app, &config.id, "warn", &msg);
-            }
-            None => {}
-        }
+        let (session, disconnect_rx) = auth_single_hop(
+            &chain,
+            chain.last(),
+            hop,
+            config.identity_file.as_deref(),
+            ssh_config.clone(),
+            hop_forward_tx,
+            hop_ctx,
+            &config.id,
+            &config.id,
+            password_senders,
+            app,
+            PwCtx { source: PW_SOURCE_TUNNEL, host_id: None },
+        )
+        .await?;
 
         chain.push(session);
         disconnect_rxs.push(disconnect_rx);
@@ -1010,6 +898,190 @@ async fn establish_session(
         disconnect_rxs,
         forward_rx,
     })
+}
+
+/// Two-phase auth for ONE hop: phase 1 tries local key files on its own
+/// connection; on failure the connection is retired and a brand-new one is
+/// opened for phase 2 (password / keyboard-interactive, saved-password
+/// attempt first, keychain rejection deletes the entry). This is the exact
+/// body of the former `establish_session` per-hop loop, extracted so the
+/// jump-host test path shares it verbatim (B1.2/N9).
+///
+/// On failure the hop's own session AND `prev_chain` are already disconnected
+/// (best-effort, farthest first); the caller only needs to propagate the
+/// error. On success the caller owns the authenticated session and its
+/// disconnect signal.
+///
+/// `session_id` keys the `password_senders` slot and doubles as the password
+/// payload id (tunnel: config id; jump test: `jumptest:{host_id}`).
+/// `notice_id` is the emit_notice id (pubkey upload feedback).
+/// `ctx` is the prompt-origin context for the password payload (D5).
+#[allow(clippy::too_many_arguments)]
+async fn auth_single_hop(
+    prev_chain: &[russh::client::Handle<SshClientHandler>],
+    prev: Option<&russh::client::Handle<SshClientHandler>>,
+    hop: &Hop,
+    identity_file: Option<&str>,
+    ssh_config: Arc<russh::client::Config>,
+    forward_tx: Option<mpsc::UnboundedSender<ForwardedConn>>,
+    hop_ctx: Option<(usize, usize)>,
+    session_id: &str,
+    notice_id: &str,
+    password_senders: &PasswordSenders,
+    app: &tauri::AppHandle,
+    ctx: PwCtx<'_>,
+) -> Result<(russh::client::Handle<SshClientHandler>, oneshot::Receiver<()>), ConnectError> {
+    // 1-based hop position for the structured failure/upload messages. A None
+    // hop_ctx is the single-hop case (v1.4 byte-stable shape: hop fields
+    // omitted), matching the hop_ctx computation in `establish_session`.
+    let (idx, total) = match hop_ctx {
+        Some((one_based, total)) => (one_based - 1, total),
+        None => (0, 1),
+    };
+
+    // Phase 1: a fresh connection that only tries local key files. The
+    // entry hop connects directly; later hops open a channel over the
+    // already-authenticated chain.
+    let opened = open_hop_connection(prev, hop, ssh_config.clone(), forward_tx.clone()).await;
+    let (mut session, mut disconnect_rx) = match opened {
+        Ok(v) => v,
+        Err(e) => {
+            disconnect_chain_reverse(prev_chain).await;
+            return Err(e);
+        }
+    };
+
+    let mut pubkey_authed = false;
+    for key_path in key_paths(identity_file) {
+        let p = std::path::Path::new(&key_path);
+        if !p.exists() {
+            continue;
+        }
+        match russh_keys::load_secret_key(p, None) {
+            Ok(kp) => {
+                match try_publickey_auth(&mut session, &hop.user, kp, &key_path, "jump").await {
+                    Ok(true) => {
+                        pubkey_authed = true;
+                        break;
+                    }
+                    Ok(false) => {}
+                    Err(e) => {
+                        let _ = session
+                            .disconnect(russh::Disconnect::ByApplication, "", "en")
+                            .await;
+                        disconnect_chain_reverse(prev_chain).await;
+                        return Err(ConnectError::Retriable(Msg::JumpKeyAuthError {
+                            detail: e.to_string(),
+                        }));
+                    }
+                }
+            }
+            Err(e) => tracing::debug!("Cannot load key {}: {}", key_path, e),
+        }
+    }
+
+    let outcome = if pubkey_authed {
+        AuthOutcome {
+            authed: true,
+            pubkey_uploaded: None,
+        }
+    } else {
+        // Phase 2: retire the key-only connection and open a brand-new one
+        // (fresh TCP+SSH for the entry hop, a new channel through the same
+        // previous hops otherwise) so the password attempt gets a clean
+        // MaxAuthTries budget. Whether phase 1 merely refused every key or
+        // was disconnected outright, this mirrors a second ssh invocation.
+        let _ = session
+            .disconnect(russh::Disconnect::ByApplication, "", "en")
+            .await;
+        match open_hop_connection(prev, hop, ssh_config.clone(), forward_tx).await {
+            Ok((s2, rx2)) => {
+                session = s2;
+                disconnect_rx = rx2;
+            }
+            Err(e) => {
+                disconnect_chain_reverse(prev_chain).await;
+                return Err(e);
+            }
+        }
+
+        match password_phase(
+            &mut session,
+            Some(hop.user.as_str()),
+            &hop.host,
+            hop.port,
+            "jump",
+            session_id,
+            password_senders,
+            app,
+            hop_ctx,
+            ctx,
+        )
+        .await
+        {
+            Ok(o) => o,
+            Err(e) => {
+                let _ = session
+                    .disconnect(russh::Disconnect::ByApplication, "", "en")
+                    .await;
+                disconnect_chain_reverse(prev_chain).await;
+                return Err(ConnectError::Retriable(Msg::JumpPasswordPhaseError {
+                    detail: e.to_string(),
+                }));
+            }
+        }
+    };
+
+    if !outcome.authed {
+        // Wrong credentials on this hop — stop, don't loop the prompt.
+        let _ = session
+            .disconnect(russh::Disconnect::ByApplication, "", "en")
+            .await;
+        disconnect_chain_reverse(prev_chain).await;
+        return Err(ConnectError::Fatal(hop_auth_failure_msg(
+            idx,
+            total,
+            &hop.user,
+            &hop.host,
+        )));
+    }
+    match outcome.pubkey_uploaded {
+        Some(true) => {
+            let msg = if total == 1 {
+                Msg::PubkeyUploaded {
+                    host: hop.host.clone(),
+                    hop_index: None,
+                    hop_total: None,
+                }
+            } else {
+                Msg::PubkeyUploaded {
+                    host: hop.host.clone(),
+                    hop_index: Some(idx + 1),
+                    hop_total: Some(total),
+                }
+            };
+            emit_notice(app, notice_id, "success", &msg);
+        }
+        Some(false) => {
+            let msg = if total == 1 {
+                Msg::PubkeyUploadFailed {
+                    host: hop.host.clone(),
+                    hop_index: None,
+                    hop_total: None,
+                }
+            } else {
+                Msg::PubkeyUploadFailed {
+                    host: hop.host.clone(),
+                    hop_index: Some(idx + 1),
+                    hop_total: Some(total),
+                }
+            };
+            emit_notice(app, notice_id, "warn", &msg);
+        }
+        None => {}
+    }
+
+    Ok((session, disconnect_rx))
 }
 
 /// Max time to wait for the initial TCP+SSH handshake to the jump host.
@@ -1258,9 +1330,12 @@ async fn authenticate_keyboard_interactive(
 }
 
 /// Build the `tunnel://password-required` payload. Single-hop (hop=None) has
-/// exactly the v1.4 key set; multi-hop adds 1-based `hopIndex`/`hopTotal` so
-/// the UI can label which hop is asking (C2). `prompt` is a structured `Msg`
-/// rendered by the frontend in the user's language.
+/// exactly the v1.4 key set plus `source`; multi-hop adds 1-based
+/// `hopIndex`/`hopTotal` so the UI can label which hop is asking (C2).
+/// `prompt` is a structured `Msg` rendered by the frontend in the user's
+/// language. `ctx` carries the explicit prompt origin (D5): tunnel prompts
+/// always say `"tunnel"`, jump-test prompts say `"jumpTest"` plus the library
+/// `hostId` the frontend routes cancellation to (B5.2).
 fn password_payload(
     id: &str,
     prompt: &Msg,
@@ -1268,6 +1343,7 @@ fn password_payload(
     host: &str,
     need_username: bool,
     hop: Option<(usize, usize)>,
+    ctx: PwCtx<'_>,
 ) -> serde_json::Value {
     let mut payload = serde_json::json!({
         "id": id,
@@ -1275,7 +1351,11 @@ fn password_payload(
         "layer": layer,
         "host": host,
         "needUsername": need_username,
+        "source": ctx.source,
     });
+    if let Some(host_id) = ctx.host_id {
+        payload["hostId"] = serde_json::json!(host_id);
+    }
     if let Some((index, total)) = hop {
         payload["hopIndex"] = serde_json::json!(index);
         payload["hopTotal"] = serde_json::json!(total);
@@ -1306,6 +1386,7 @@ async fn password_phase(
     password_senders: &PasswordSenders,
     app: &tauri::AppHandle,
     hop: Option<(usize, usize)>,
+    ctx: PwCtx<'_>,
 ) -> Result<AuthOutcome> {
     let need_username = user.is_none();
 
@@ -1349,7 +1430,7 @@ async fn password_phase(
             host: host.to_string(),
         },
     };
-    let payload = password_payload(id, &prompt, layer, host, need_username, hop);
+    let payload = password_payload(id, &prompt, layer, host, need_username, hop, ctx);
     let _ = app.emit("tunnel://password-required", payload);
 
     match tokio::time::timeout(Duration::from_secs(300), rx).await {
@@ -1519,6 +1600,7 @@ async fn setup_second_layer(
         password_senders,
         app,
         None,
+        PwCtx { source: PW_SOURCE_TUNNEL, host_id: None },
     )
     .await
     .map_err(|e| {
@@ -1920,7 +2002,15 @@ mod tests {
             user: "u".into(),
             host: "host".into(),
         };
-        let v = password_payload("id", &prompt, "jump", "host", false, None);
+        let v = password_payload(
+            "id",
+            &prompt,
+            "jump",
+            "host",
+            false,
+            None,
+            PwCtx { source: PW_SOURCE_TUNNEL, host_id: None },
+        );
 
         assert_eq!(v["id"], "id");
         assert_eq!(v["prompt"]["code"], "promptJumpPassword");
@@ -1928,20 +2018,54 @@ mod tests {
         assert_eq!(v["layer"], "jump");
         assert_eq!(v["host"], "host");
         assert_eq!(v["needUsername"], false);
+        // D5: tunnel prompts carry the explicit tunnel source (no hostId).
+        assert_eq!(v["source"], "tunnel");
+        assert!(v.get("hostId").is_none());
         assert!(v.get("hopIndex").is_none());
         assert!(v.get("hopTotal").is_none());
-        // Exact key set matches v1.4 (no extra fields).
-        assert_eq!(v.as_object().unwrap().len(), 5);
+        // v1.4 key set plus the explicit `source` field (no extra fields).
+        assert_eq!(v.as_object().unwrap().len(), 6);
     }
 
     #[test]
     fn password_payload_multi_hop_carries_index_and_total() {
         let prompt = Msg::PromptTargetLogin { host: "h2".into() };
-        let v = password_payload("id", &prompt, "jump", "h2", false, Some((2, 3)));
+        let v = password_payload(
+            "id",
+            &prompt,
+            "jump",
+            "h2",
+            false,
+            Some((2, 3)),
+            PwCtx { source: PW_SOURCE_TUNNEL, host_id: None },
+        );
 
         assert_eq!(v["prompt"]["code"], "promptTargetLogin");
         assert_eq!(v["hopIndex"], 2);
         assert_eq!(v["hopTotal"], 3);
         assert_eq!(v["host"], "h2");
+    }
+
+    #[test]
+    fn password_payload_jump_test_carries_source_and_host_id() {
+        let prompt = Msg::PromptJumpPassword {
+            user: "u".into(),
+            host: "h".into(),
+        };
+        let v = password_payload(
+            "jumptest:h1",
+            &prompt,
+            "jump",
+            "h",
+            false,
+            None,
+            PwCtx { source: PW_SOURCE_JUMP_TEST, host_id: Some("h1") },
+        );
+
+        // D5/B5.2: the jump-test origin is self-describing so Cancel routes to
+        // cancel_jump_test, never disconnect_tunnel.
+        assert_eq!(v["source"], "jumpTest");
+        assert_eq!(v["hostId"], "h1");
+        assert_eq!(v["id"], "jumptest:h1");
     }
 }
