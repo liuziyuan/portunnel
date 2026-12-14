@@ -7,10 +7,16 @@ import {
   getGroupOrder, setGroupOrder as setGroupOrderAPI,
   getCollapsedGroups, setCollapsedGroups as setCollapsedGroupsAPI,
   getStartupWarning, listJumpHosts,
+  startJumpTest, cancelJumpTest, onJumpTestResult, clearJumpPassword,
   enterLightweightMode, leaveLightweightMode, minimizeToTray, quitApp,
 } from "./api";
 import type { PasswordRequiredPayload, NoticePayload } from "./api";
-import type { JumpHost, TunnelInfo } from "./types";
+import type {
+  JumpHost,
+  JumpTestMode,
+  JumpTestState,
+  TunnelInfo,
+} from "./types";
 import i18n, {
   applyLanguage,
   renderMsg,
@@ -18,6 +24,7 @@ import i18n, {
   toMessage,
   type LangChoice,
 } from "./i18n";
+import { testAdviceKey } from "./lib/authorizedKeys";
 import { useUpdater } from "./updater";
 import {
   formatShortcut, matchShortcut, shortcutsFor,
@@ -39,6 +46,7 @@ import JumpHostsPage from "./components/JumpHostsPage";
 import JumpHostRowMenu from "./components/JumpHostRowMenu";
 import JumpHostEditor from "./components/JumpHostEditor";
 import DeleteJumpHostDialog from "./components/DeleteJumpHostDialog";
+import JumpKeysPanel from "./components/JumpKeysPanel";
 import PasswordModal from "./components/PasswordModal";
 import SettingsPage, {
   type SettingsSection,
@@ -64,6 +72,7 @@ import {
   type TunnelFilter,
 } from "./lib/filtering";
 import { countJumpHostUsage, jumpHostById } from "./lib/jumpHosts";
+import { buildSshCommand } from "./lib/sshCommand";
 import { canExport } from "./lib/exportImport";
 
 // ─── Banner (toast) feedback ───────────────────────────────────────────────────
@@ -111,6 +120,12 @@ export default function App() {
   const [jumpHostEditor, setJumpHostEditor] =
     useState<{ mode: "add" } | { mode: "edit"; host: JumpHost } | null>(null);
   const [deleteJumpHostTarget, setDeleteJumpHostTarget] = useState<JumpHost | null>(null);
+  // Jump-test states (B3.1/B3.2): per-host four-state badge, in-memory only —
+  // an empty map at startup means "untested" and never touches storage.
+  const [jumpTestStates, setJumpTestStates] = useState<Map<string, JumpTestState>>(new Map());
+  // The authorized-keys panel host (B9): null = closed. Closing always
+  // unmounts the panel component, whose cleanup calls closeJumpPanel (JD2).
+  const [jumpKeysPanel, setJumpKeysPanel] = useState<JumpHost | null>(null);
   const [langChoice, setLangChoice] = useState<LangChoice>(savedLanguageChoice);
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState<StateBucket>("all");
@@ -148,6 +163,11 @@ export default function App() {
   // once) can look up a tunnel's display name without going stale.
   const tunnelsRef = useRef<TunnelInfo[]>([]);
   useEffect(() => { tunnelsRef.current = tunnels; }, [tunnels]);
+
+  // Same for the jump host library: the test-result listener drops results
+  // for hosts that no longer exist (row deleted mid-test).
+  const jumpHostsRef = useRef<JumpHost[]>([]);
+  useEffect(() => { jumpHostsRef.current = jumpHosts; }, [jumpHosts]);
 
   // Track each tunnel's previous state type so we only pop a banner on the
   // transition INTO "Failed" (not on every re-render / re-emit while it stays
@@ -218,10 +238,51 @@ export default function App() {
       notify(level, renderMsg(message));
     });
 
+    // Jump-test results (B3): four-state writes plus banners. verified →
+    // auto-dismiss success; cancelled → back to idle, no banner (the user
+    // asked for it); every failure kind (including the internal "failed"
+    // fallback) → failed row state + persistent error banner with the reason
+    // and the kind-specific advice (B3.4). Results for deleted hosts are
+    // dropped.
+    const unJump = onJumpTestResult(({ host_id, outcome }) => {
+      const host = jumpHostsRef.current.find((h) => h.id === host_id);
+      if (!host) return;
+      if (outcome.kind === "verified") {
+        setJumpTestStates(
+          (prev) => new Map(prev).set(host_id, {
+            status: "verified",
+            pubkey_uploaded: outcome.pubkey_uploaded,
+          }),
+        );
+        notify("success", i18n.t("banner.jumpTestVerified", { alias: host.alias }));
+        return;
+      }
+      if (outcome.kind === "cancelled") {
+        setJumpTestStates((prev) => new Map(prev).set(host_id, { status: "idle" }));
+        return;
+      }
+      const message = outcome.message ?? {
+        code: "commandFailed" as const,
+        params: { detail: outcome.kind },
+      };
+      setJumpTestStates(
+        (prev) => new Map(prev).set(host_id, {
+          status: "failed",
+          kind: outcome.kind,
+          message,
+        }),
+      );
+      notify("error", i18n.t("banner.jumpTestFailed", {
+        alias: host.alias,
+        reason: `${renderMsg(message)} ${i18n.t(testAdviceKey(outcome.kind))}`,
+      }));
+    });
+
     return () => {
       unState.then((fn) => fn());
       unPw.then((fn) => fn());
       unNotice.then((fn) => fn());
+      unJump.then((fn) => fn());
     };
   }, [reload, notify]);
 
@@ -457,35 +518,142 @@ export default function App() {
   const projectCount = allGroupKeys.length;
   const connectedCount = tunnels.filter((t) => t.state.type === "Connected").length;
 
-  // User clicked ✕ / Cancel on the password prompt: give up on this login
-  // attempt entirely (disconnect the tunnel) rather than merely hiding the
-  // modal — otherwise the backend keeps waiting on the prompt (up to 5 min)
-  // and the tunnel is left stuck on yellow "Connecting" with no visible way
-  // to tell it's actually dead.
+  // User clicked ✕ / Cancel on the password prompt: route by the prompt's
+  // explicit origin (D5/B5.2). A jump-test prompt gives up on the TEST
+  // (cancel_jump_test — NEVER disconnect_tunnel, tests share nothing with
+  // tunnels); any other prompt keeps the existing tunnel semantics (give up
+  // on this login attempt = disconnect, otherwise the backend waits up to
+  // 5 minutes and the tunnel sits on a dead yellow light).
   const handlePasswordCancel = () => {
     if (!pendingPassword) return;
-    const { id } = pendingPassword;
+    const { id, source, hostId } = pendingPassword;
     setPendingPassword(null);
-    disconnectTunnel(id).catch((e) =>
-      notify("error", i18n.t("banner.cancelConnectFailed", { detail: renderMsg(toMessage(e)) }))
-    );
+    if (source === "jumpTest" && hostId) {
+      cancelJumpTest(hostId).catch((e) =>
+        notify("error", i18n.t("banner.cancelConnectFailed", { detail: renderMsg(toMessage(e)) }))
+      );
+    } else {
+      disconnectTunnel(id).catch((e) =>
+        notify("error", i18n.t("banner.cancelConnectFailed", { detail: renderMsg(toMessage(e)) }))
+      );
+    }
   };
+
+  // ─── Jump-test entries (B1/B5.3/B6.1) ────────────────────────────────────
+  // Soft mutex: while ANY test is running or a password modal is up, every
+  // test/panel entry is disabled (the backend's JumpTestAlreadyRunning is the
+  // hard fallback).
+  const testEntryDisabled =
+    pendingPassword !== null ||
+    Array.from(jumpTestStates.values()).some((s) => s.status === "running");
+
+  // Optimistically mark the row running, then let the backend registration
+  // speak: a conflict (or any error) rolls the row back to its previous
+  // (idle) state with a banner — the state never lies about a real task.
+  const startJumpTestFor = useCallback(
+    (host: JumpHost, mode: JumpTestMode) => {
+      if (testEntryDisabled) return;
+      setJumpTestStates((prev) => new Map(prev).set(host.id, { status: "running" }));
+      startJumpTest(host.id, mode).catch((e) => {
+        setJumpTestStates((prev) => {
+          const next = new Map(prev);
+          next.delete(host.id);
+          return next;
+        });
+        notify("error", renderMsg(toMessage(e)));
+      });
+    },
+    [testEntryDisabled, notify],
+  );
+
+  const cancelJumpTestFor = useCallback(
+    (hostId: string) => {
+      cancelJumpTest(hostId).catch((e) =>
+        notify("error", renderMsg(toMessage(e)))
+      );
+      // If this host's prompt is up, close it with the cancel (§4.4); the
+      // cancelled result event drops the row back to idle.
+      if (pendingPassword?.source === "jumpTest" && pendingPassword.hostId === hostId) {
+        setPendingPassword(null);
+      }
+    },
+    [pendingPassword, notify],
+  );
+
+  // "Manage keys" (B9.2): open the panel and start a panel-mode test on the
+  // shared registry. The panel switches to ready when the verified event for
+  // this host arrives.
+  const openJumpKeysPanel = useCallback(
+    (host: JumpHost) => {
+      setOverlay(null);
+      setJumpKeysPanel(host);
+      startJumpTestFor(host, "panel");
+    },
+    [startJumpTestFor],
+  );
+
+  // B7.2: copy the standard ssh command; the command builder is the pure
+  // function under src/lib/sshCommand.ts.
+  const handleCopySsh = useCallback(
+    (host: JumpHost) => {
+      const cmd = buildSshCommand(host);
+      navigator.clipboard
+        .writeText(cmd)
+        .then(() => notify("success", i18n.t("banner.sshCopied")))
+        .catch((e) =>
+          notify("error", i18n.t("banner.copyFailed", { detail: String(e) })),
+        );
+    },
+    [notify],
+  );
+
+  // B8: clear the keychain password saved for this jump host (idempotent).
+  const handleClearJumpPassword = useCallback(
+    (host: JumpHost) => {
+      clearJumpPassword(host.id)
+        .then(() =>
+          notify("success", i18n.t("banner.jumpPasswordCleared", { alias: host.alias })),
+        )
+        .catch((e) =>
+          notify("error", renderMsg(toMessage(e))),
+        );
+    },
+    [notify],
+  );
+
+  // Forgetting a deleted host's test state keeps the map from resurrecting a
+  // stale badge when a host with the same id ever reappears (it cannot, but
+  // the hygiene is free).
+  const handleJumpHostDeleted = useCallback(
+    (id: string) => {
+      setJumpTestStates((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Map(prev);
+        next.delete(id);
+        return next;
+      });
+      reload();
+    },
+    [reload],
+  );
 
   // Global shortcuts (C12 + lightweight mode): one window-level keydown
   // listener dispatches the action mapped by shortcuts.ts. The latest state
   // and dispatch are read through a ref so the listener never sees stale
   // dialog/page state.
   //
-  // Esc priority: overlay → jump host editor / delete dialog → tunnel editor
-  // → password (cancel = disconnect) → settings return. FloatingLayer /
-  // MoreMenu close themselves from a capture-phase Esc handler, and the nested
-  // JumpHostEditor swallows Esc in capture phase, so this branch only runs for
-  // the remaining surfaces.
+  // Esc priority: overlay → jump host editor / delete dialog → keys panel
+  // (unmount cleanup calls closeJumpPanel) → tunnel editor → password
+  // (cancel = disconnect / cancel-test) → settings return. FloatingLayer /
+  // MoreMenu close themselves from a capture-phase Esc handler, and the
+  // nested JumpHostEditor swallows Esc in capture phase, so this branch only
+  // runs for the remaining surfaces.
   const dialogOpen =
     showEditor ||
     pendingPassword !== null ||
     jumpHostEditor !== null ||
-    deleteJumpHostTarget !== null;
+    deleteJumpHostTarget !== null ||
+    jumpKeysPanel !== null;
 
   const dispatchShortcut = useCallback((action: ShortcutAction) => {
     switch (action) {
@@ -532,14 +700,17 @@ export default function App() {
         if (overlay) { setOverlay(null); break; }
         if (jumpHostEditor) { setJumpHostEditor(null); break; }
         if (deleteJumpHostTarget) { setDeleteJumpHostTarget(null); break; }
+        // Keys panel: nulling unmounts it; the panel's cleanup invokes
+        // close_jump_panel (which per JD2 also cancels a running test).
+        if (jumpKeysPanel) { setJumpKeysPanel(null); break; }
         if (showEditor) { setShowEditor(false); setEditTarget(null); break; }
         if (pendingPassword) { handlePasswordCancel(); break; }
         if (page === "settings") setPage(settingsReturnPage);
         break;
     }
   }, [
-    dialogOpen, overlay, jumpHostEditor, deleteJumpHostTarget, page,
-    pendingPassword, showEditor, settingsReturnPage, notify,
+    dialogOpen, overlay, jumpHostEditor, deleteJumpHostTarget, jumpKeysPanel,
+    page, pendingPassword, showEditor, settingsReturnPage, notify,
     handlePasswordCancel,
   ]);
 
@@ -669,6 +840,8 @@ export default function App() {
                 jumpHosts={jumpHosts}
                 tunnels={tunnels}
                 usageById={jumpHostUsage}
+                jumpTestStates={jumpTestStates}
+                testEntryDisabled={testEntryDisabled}
                 menuHostId={
                   overlay?.type === "jumpHostRowMenu" ? overlay.hostId : null
                 }
@@ -676,6 +849,8 @@ export default function App() {
                 onOpenRowMenu={(host, anchor) =>
                   handleOpenJumpHostRowMenu(host.id, anchor)
                 }
+                onTest={startJumpTestFor}
+                onCancelTest={cancelJumpTestFor}
                 onAdd={() => setJumpHostEditor({ mode: "add" })}
               />
             ) : (
@@ -747,6 +922,10 @@ export default function App() {
                   key={host.id}
                   host={host}
                   usage={jumpHostUsage.get(host.id) ?? 0}
+                  testEntryDisabled={testEntryDisabled}
+                  onCopySsh={() => handleCopySsh(host)}
+                  onManageKeys={() => openJumpKeysPanel(host)}
+                  onClearPassword={() => handleClearJumpPassword(host)}
                   onDelete={(target) => setDeleteJumpHostTarget(target)}
                   onClose={closeOverlay}
                 />
@@ -780,9 +959,12 @@ export default function App() {
           }
           notify={notify}
           onClose={() => setJumpHostEditor(null)}
-          onSaved={() => {
+          onSaved={(result, opts) => {
             setJumpHostEditor(null);
             reload();
+            // B2.2: the save is committed before the test starts; a failing
+            // test never rolls the save back (B2.3).
+            if (opts?.thenTest) startJumpTestFor(result.host, "verify");
           }}
         />
       )}
@@ -794,16 +976,29 @@ export default function App() {
           tunnels={tunnels}
           notify={notify}
           onClose={() => setDeleteJumpHostTarget(null)}
-          onDeleted={reload}
+          onDeleted={() => handleJumpHostDeleted(deleteJumpHostTarget.id)}
         />
       )}
 
       {pendingPassword && (
         <PasswordModal
           request={pendingPassword}
+          alias={
+            pendingPassword.hostId
+              ? jumpHosts.find((h) => h.id === pendingPassword.hostId)?.alias
+              : undefined
+          }
           notify={notify}
           onClose={() => setPendingPassword(null)}
           onCancel={handlePasswordCancel}
+        />
+      )}
+
+      {jumpKeysPanel && (
+        <JumpKeysPanel
+          host={jumpKeysPanel}
+          notify={notify}
+          onClose={() => setJumpKeysPanel(null)}
         />
       )}
     </div>

@@ -6,9 +6,15 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import i18n from "./i18n";
 import type {
+  AuthorizedKeyEntry,
+  AuthorizedKeyReplaceResult,
+  AuthorizedKeyUploadResult,
+  AuthorizedKeysDeleteResult,
   JumpHost,
   JumpHostInput,
   JumpHostSaveResult,
+  JumpTestMode,
+  JumpTestOutcome,
   LocalizedMessage,
   TunnelConfig,
   TunnelInfo,
@@ -67,6 +73,67 @@ export const updateJumpHost = (
 
 export const deleteJumpHost = (id: string): Promise<void> =>
   invoke("delete_jump_host", { id });
+
+// ─── Jump host test & keys panel ─────────────────────────────────────────────
+
+/** Start a one-shot connection test; resolves with the registration seq.
+ * The actual outcome arrives on `jump://test-result` (D10). */
+export const startJumpTest = (id: string, mode: JumpTestMode): Promise<number> =>
+  invoke("start_jump_test", { id, mode });
+
+/** Cancel the running test for a jump host (B1.6); idempotent. */
+export const cancelJumpTest = (id: string): Promise<boolean> =>
+  invoke("cancel_jump_test", { id });
+
+/** Clear the keychain password saved for this jump host (B8). */
+export const clearJumpPassword = (id: string): Promise<void> =>
+  invoke("clear_jump_password", { id });
+
+/** Whether a saved password exists (drives the row-menu disabled state, B8.2). */
+export const jumpHasSavedPassword = (id: string): Promise<boolean> =>
+  invoke("jump_has_saved_password", { id });
+
+/** Live read of the remote authorized_keys (B9.2/B9.3); never persisted. */
+export const listAuthorizedKeys = (
+  id: string,
+): Promise<AuthorizedKeyEntry[]> => invoke("list_authorized_keys", { id });
+
+/** Delete the given whole lines remotely (B9.4); counts for the audit hint. */
+export const deleteAuthorizedKeys = (
+  id: string,
+  lines: string[],
+): Promise<AuthorizedKeysDeleteResult> =>
+  invoke("delete_authorized_keys", { id, lines });
+
+/** Append one local .pub remotely (B9.5); added=false = already present. */
+export const uploadAuthorizedKey = (
+  id: string,
+  path: string,
+): Promise<AuthorizedKeyUploadResult> =>
+  invoke("upload_authorized_key", { id, path });
+
+/** Append + login-verify + delete-old (B10); see AuthorizedKeyReplaceResult. */
+export const replaceAuthorizedKey = (
+  id: string,
+  oldLine: string,
+  pubPath: string,
+): Promise<AuthorizedKeyReplaceResult> =>
+  invoke("replace_authorized_key", { id, oldLine, pubPath });
+
+/** Close the keys panel session; also cancels a running test (JD2). */
+export const closeJumpPanel = (id: string): Promise<void> =>
+  invoke("close_jump_panel", { id });
+
+export interface JumpTestResultPayload {
+  host_id: string;
+  seq: number;
+  outcome: JumpTestOutcome;
+}
+
+export const onJumpTestResult = (
+  cb: (payload: JumpTestResultPayload) => void,
+): Promise<UnlistenFn> =>
+  listen<JumpTestResultPayload>("jump://test-result", (e) => cb(e.payload));
 
 // ─── Connection ───────────────────────────────────────────────────────────────
 
@@ -227,6 +294,11 @@ export interface PasswordRequiredPayload {
   hopIndex?: number;
   /** Total hops in the chain; present only for multi-hop "jump" prompts. */
   hopTotal?: number;
+  /** Prompt origin (D5): "tunnel" (also when absent) or "jumpTest".
+   * Cancel routes by it: jumpTest → cancelJumpTest, else disconnectTunnel. */
+  source?: "tunnel" | "jumpTest";
+  /** Jump-host library id; present only when source === "jumpTest". */
+  hostId?: string;
 }
 
 export const onPasswordRequired = (

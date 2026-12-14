@@ -19,7 +19,10 @@ interface Props {
   usageCount: number;
   notify: Notify;
   onClose: () => void;
-  onSaved: (result: JumpHostSaveResult) => void;
+  /** B2.2: `thenTest` means the user pressed the primary "save & test"
+   * button — the save is fully committed first, then the caller starts the
+   * connection test (a failing test never rolls the save back, B2.3). */
+  onSaved: (result: JumpHostSaveResult, opts?: { thenTest?: boolean }) => void;
 }
 
 // Backend validation Msg code → form field, so field errors stay inline.
@@ -192,12 +195,14 @@ export default function JumpHostEditor({
     }
   };
 
-  const handleSave = async (): Promise<void> => {
-    if (saving) return;
+  // Shared save pipeline for both buttons (B2.2): identical validation and
+  // persistence — "save & test" only differs AFTER a successful save.
+  const doSave = async (): Promise<JumpHostSaveResult | null> => {
+    if (saving) return null;
     setSubmitted(true);
     if (localErrors.length > 0) {
       document.getElementById(FIELD_ID[localErrors[0].field])?.focus();
-      return;
+      return null;
     }
     setSaving(true);
     setServerErrors({});
@@ -210,7 +215,7 @@ export default function JumpHostEditor({
       for (const warning of result.warnings) {
         notify("warn", renderMsg(warning));
       }
-      onSaved(result);
+      return result;
     } catch (e) {
       const message = toMessage(e);
       const field = FIELD_BY_CODE[message.code];
@@ -226,9 +231,16 @@ export default function JumpHostEditor({
           i18n.t("jumpHosts.saveFailed", { detail: renderMsg(message) }),
         );
       }
+      return null;
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = async (thenTest: boolean): Promise<void> => {
+    const result = await doSave();
+    if (!result) return;
+    onSaved(result, { thenTest });
   };
 
   const title = mode === "edit" ? t("jumpHosts.editTitle") : t("jumpHosts.addTitle");
@@ -374,11 +386,20 @@ export default function JumpHostEditor({
           </button>
           <button
             type="button"
-            className="btn btn--primary"
+            className="btn btn--ghost"
             disabled={saving}
-            onClick={handleSave}
+            onClick={() => handleSave(false)}
           >
             {saving ? t("common.saving") : t("common.save")}
+          </button>
+          {/* B2.1: "save & test" is the primary action; save demotes to ghost. */}
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={saving}
+            onClick={() => handleSave(true)}
+          >
+            {saving ? t("common.saving") : t("jumpHosts.saveAndTest")}
           </button>
         </div>
       </div>
