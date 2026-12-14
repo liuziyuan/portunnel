@@ -20,7 +20,6 @@ struct TunnelHandle {
 /// signal the task races against, plus the registration seq used by
 /// `finish_jump_test` to keep a late finisher from deleting a newer task's
 /// slot (ABA guard).
-#[allow(dead_code)] // wired by the command layer in S5
 pub struct JumpTestEntry {
     pub cancel_tx: oneshot::Sender<()>,
     pub seq: u64,
@@ -29,9 +28,11 @@ pub struct JumpTestEntry {
 /// The authenticated session a `panel`-mode test deposited for the
 /// authorized-keys panel (D12). Single instance: the frontend modal is
 /// naturally exclusive, and `open_panel_session` retires any previous one.
-#[allow(dead_code)] // wired by the command layer in S5
 pub struct JumpPanelSession {
     pub host_id: String,
+    /// Registration seq of the panel-mode test that deposited this session
+    /// (audit trail; matching is by host_id, the modal is single-instance).
+    #[allow(dead_code)]
     pub seq: u64,
     pub session: Arc<TokioMutex<russh::client::Handle<crate::tunnel::SshClientHandler>>>,
 }
@@ -49,14 +50,11 @@ pub struct TunnelManager {
     pub password_senders: PasswordSenders,
     /// In-flight jump-host tests, keyed by jump host id (B6.1: at most one
     /// per host; a second registration is refused, not cancelled).
-    #[allow(dead_code)] // wired by the command layer in S5
-    jump_tests: HashMap<String, JumpTestEntry>,
+        jump_tests: HashMap<String, JumpTestEntry>,
     /// Monotonic seq handed out by `register_jump_test` (ABA guard).
-    #[allow(dead_code)] // wired by the command layer in S5
-    jump_test_seq: u64,
+        jump_test_seq: u64,
     /// The keys panel's authenticated session, if one is open (D12).
-    #[allow(dead_code)] // wired by the command layer in S5
-    panel_session: Option<JumpPanelSession>,
+        panel_session: Option<JumpPanelSession>,
 }
 
 impl TunnelManager {
@@ -100,8 +98,7 @@ impl TunnelManager {
     /// is REFUSED (D3 — never auto-cancel the previous one: it may be sitting
     /// in a password prompt the user is typing into). Returns the cancel
     /// receiver the task must race against.
-    #[allow(dead_code)] // wired by the command layer in S5
-    pub fn register_jump_test(&mut self, id: &str) -> Result<oneshot::Receiver<()>, Msg> {
+        pub fn register_jump_test(&mut self, id: &str) -> Result<oneshot::Receiver<()>, Msg> {
         if self.jump_tests.contains_key(id) {
             let alias = self
                 .get_jump_host(id)
@@ -124,8 +121,7 @@ impl TunnelManager {
     /// Cancel the running test for `id`: remove the entry and fire the oneshot
     /// (the task's race branch then cleans its pending password slot). Returns
     /// false when no test is running — idempotent (B1.6).
-    #[allow(dead_code)] // wired by the command layer in S5
-    pub fn cancel_jump_test(&mut self, id: &str) -> bool {
+        pub fn cancel_jump_test(&mut self, id: &str) -> bool {
         match self.jump_tests.remove(id) {
             Some(entry) => {
                 let _ = entry.cancel_tx.send(());
@@ -138,17 +134,22 @@ impl TunnelManager {
     /// Task completion callback. Only the entry whose seq matches the task's
     /// own registration is removed: a cancelled task A finishing late must not
     /// delete task B's freshly registered slot (ABA guard).
-    #[allow(dead_code)] // wired by the command layer in S5
-    pub fn finish_jump_test(&mut self, id: &str, seq: u64) {
+        pub fn finish_jump_test(&mut self, id: &str, seq: u64) {
         if self.jump_tests.get(id).map(|e| e.seq) == Some(seq) {
             self.jump_tests.remove(id);
         }
     }
 
+    /// The seq of the currently registered test for `id` (the command layer
+    /// reads it in the same lock segment as `register_jump_test` and passes
+    /// it to the spawned task).
+    pub fn jump_test_seq_of(&self, id: &str) -> Option<u64> {
+        self.jump_tests.get(id).map(|e| e.seq)
+    }
+
     /// Deposit the authenticated panel session, retiring any previous one
     /// (single instance; a stale session is disconnected best-effort).
-    #[allow(dead_code)] // wired by the command layer in S5
-    pub fn open_panel_session(
+        pub fn open_panel_session(
         &mut self,
         host_id: &str,
         seq: u64,
@@ -171,8 +172,7 @@ impl TunnelManager {
 
     /// The panel session for `id`, only when it belongs to that host.
     /// (`Err(JumpPanelNotOpen)` is raised at the command layer.)
-    #[allow(dead_code)] // wired by the command layer in S5
-    pub fn panel_session_for(
+        pub fn panel_session_for(
         &self,
         id: &str,
     ) -> Option<Arc<TokioMutex<russh::client::Handle<crate::tunnel::SshClientHandler>>>> {
@@ -185,8 +185,7 @@ impl TunnelManager {
     /// Close the panel session for `id`, returning its handle so the caller
     /// can disconnect. Returns None when no matching session exists —
     /// idempotent (JD2 pairs this with cancel_jump_test).
-    #[allow(dead_code)] // wired by the command layer in S5
-    pub fn close_panel_session(
+        pub fn close_panel_session(
         &mut self,
         id: &str,
     ) -> Option<Arc<TokioMutex<russh::client::Handle<crate::tunnel::SshClientHandler>>>> {

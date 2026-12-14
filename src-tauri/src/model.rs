@@ -837,8 +837,6 @@ pub struct PasswordResponse {
 /// What a jump-host connection test is for: `verify` disconnects right after a
 /// successful auth (B1.3); `panel` keeps the authenticated session alive in
 /// `TunnelManager::panel_session` for the authorized-keys panel (D12).
-/// `allow(dead_code)` is temporary — removed when the command layer wires this (S5).
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum JumpTestMode {
@@ -849,8 +847,6 @@ pub enum JumpTestMode {
 /// One line of a remote authorized_keys file, kept verbatim. Unparseable lines
 /// carry empty `key_type`/`blob_b64`, `parse_ok: false`, and can never be
 /// deleted (H1 — the filter keeps them unconditionally).
-/// `allow(dead_code)` is temporary — removed when the command layer wires this (S5).
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthorizedKeyEntry {
     /// The raw line, byte-for-byte (newline stripped; `\r` kept).
@@ -863,8 +859,6 @@ pub struct AuthorizedKeyEntry {
 }
 
 /// Result of a bulk delete: counts for the frontend's before/after feedback (B9.4).
-/// `allow(dead_code)` is temporary — removed when the command layer wires this (S5).
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthorizedKeysDeleteResult {
     pub removed: usize,
@@ -874,8 +868,6 @@ pub struct AuthorizedKeysDeleteResult {
 
 /// Result of uploading one local .pub to the remote (B9.5). `added: false`
 /// means the key's blob was already present — nothing was written.
-/// `allow(dead_code)` is temporary — removed when the command layer wires this (S5).
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthorizedKeyUploadResult {
     pub added: bool,
@@ -883,8 +875,6 @@ pub struct AuthorizedKeyUploadResult {
 
 /// Result of "upload & replace" (B10). `replaced` is true only when the old
 /// key's line was removed after the new key passed a real login attempt.
-/// `allow(dead_code)` is temporary — removed when the command layer wires this (S5).
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthorizedKeyReplaceResult {
     pub replaced: bool,
