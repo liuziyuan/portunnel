@@ -159,6 +159,19 @@ describe("sortWithinGroup", () => {
     ]);
   });
 
+  it("name order ignores state so cards never jump when a tunnel connects", () => {
+    const items = [
+      tunnel("d", { type: "Disconnected" }),
+      tunnel("c", { type: "Connected" }),
+      tunnel("f", { type: "Failed", message: { code: "tunnelNotFound" } }),
+    ];
+    expect(sortWithinGroup(items, "name").map((t) => t.config.name)).toEqual([
+      "c",
+      "d",
+      "f",
+    ]);
+  });
+
   it("does not mutate the input array", () => {
     const items = [
       tunnel("b", { type: "Connected" }),

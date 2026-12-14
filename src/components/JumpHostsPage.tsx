@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
-import type { JumpHost, TunnelInfo } from "../types";
+import type { JumpHost, JumpTestState, TunnelInfo } from "../types";
+import type { JumpTestMode } from "../types";
 import Icon from "./Icon";
 import JumpHostTable from "./JumpHostTable";
 
@@ -7,9 +8,16 @@ interface Props {
   jumpHosts: JumpHost[];
   tunnels: TunnelInfo[];
   usageById: Map<string, number>;
+  /** Per-host last-test state (in-memory, B3); drives the test column. */
+  jumpTestStates: Map<string, JumpTestState>;
+  /** Soft mutex (B5.3): any running test or open password modal disables
+   * every test entry. */
+  testEntryDisabled: boolean;
   menuHostId: string | null;
   onEdit: (host: JumpHost) => void;
   onOpenRowMenu: (host: JumpHost, anchor: DOMRect) => void;
+  onTest: (host: JumpHost, mode: JumpTestMode) => void;
+  onCancelTest: (hostId: string) => void;
   onAdd: () => void;
 }
 
@@ -18,9 +26,13 @@ export default function JumpHostsPage({
   jumpHosts,
   tunnels,
   usageById,
+  jumpTestStates,
+  testEntryDisabled,
   menuHostId,
   onEdit,
   onOpenRowMenu,
+  onTest,
+  onCancelTest,
   onAdd,
 }: Props) {
   const { t } = useTranslation();
@@ -48,9 +60,13 @@ export default function JumpHostsPage({
             jumpHosts={jumpHosts}
             tunnels={tunnels}
             usageById={usageById}
+            jumpTestStates={jumpTestStates}
+            testEntryDisabled={testEntryDisabled}
             menuHostId={menuHostId}
             onEdit={onEdit}
             onOpenRowMenu={onOpenRowMenu}
+            onTest={onTest}
+            onCancelTest={onCancelTest}
           />
         )}
       </div>

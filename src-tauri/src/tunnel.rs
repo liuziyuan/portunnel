@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use tokio::io::copy_bidirectional;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot, Mutex as TokioMutex};
@@ -126,7 +126,7 @@ pub(crate) fn emit_notice(app: &tauri::AppHandle, id: &str, level: &str, msg: &M
 /// with a red Failed state and do NOT trigger auto-reconnect; Retriable errors
 /// (network/session drops) go through the normal backoff-reconnect path.
 #[derive(Debug)]
-enum ConnectError {
+pub(crate) enum ConnectError {
     /// Do not reconnect. Carries the structured message shown on the red light.
     Fatal(Msg),
     /// Reconnect with backoff (if auto_reconnect is on).
@@ -135,10 +135,26 @@ enum ConnectError {
 
 /// Result of authenticating one session. `pubkey_uploaded` is None when no
 /// upload was requested, Some(true/false) for success/failure of the upload.
-struct AuthOutcome {
-    authed: bool,
-    pubkey_uploaded: Option<bool>,
+pub(crate) struct AuthOutcome {
+    pub(crate) authed: bool,
+    pub(crate) pubkey_uploaded: Option<bool>,
 }
+
+/// Where a password prompt originates (D5). Carried down to
+/// `password_payload` so the event carries explicit `source`/`hostId` fields
+/// and the frontend can route Cancel (B5.2: jump-test cancel must NEVER go
+/// through `disconnect_tunnel`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PwCtx<'a> {
+    /// `"tunnel"` or `"jumpTest"`.
+    pub source: &'a str,
+    /// Jump-host library id; Some only for jump-test prompts (D5).
+    pub host_id: Option<&'a str>,
+}
+
+pub(crate) const PW_SOURCE_TUNNEL: &str = "tunnel";
+/// Temporary `allow` — the jump-test path (S5) takes this into use.
+pub(crate) const PW_SOURCE_JUMP_TEST: &str = "jumpTest";
 
 /// An authenticated jump chain plus what the forwarding layer needs.
 /// `chain` is ordered entry hop → final hop; all forwarding uses the final
@@ -793,150 +809,21 @@ async fn establish_session(
             None
         };
 
-        // Phase 1: a fresh connection that only tries local key files. The
-        // entry hop connects directly; later hops open a channel over the
-        // already-authenticated chain.
-        let opened =
-            open_hop_connection(chain.last(), hop, ssh_config.clone(), hop_forward_tx.clone())
-                .await;
-        let (mut session, mut disconnect_rx) = match opened {
-            Ok(v) => v,
-            Err(e) => {
-                disconnect_chain_reverse(&chain).await;
-                return Err(e);
-            }
-        };
-
-        let mut pubkey_authed = false;
-        for key_path in key_paths(config.identity_file.as_deref()) {
-            let p = std::path::Path::new(&key_path);
-            if !p.exists() {
-                continue;
-            }
-            match russh_keys::load_secret_key(p, None) {
-                Ok(kp) => {
-                    match try_publickey_auth(&mut session, &hop.user, kp, &key_path, "jump").await
-                    {
-                        Ok(true) => {
-                            pubkey_authed = true;
-                            break;
-                        }
-                        Ok(false) => {}
-                        Err(e) => {
-                            let _ = session
-                                .disconnect(russh::Disconnect::ByApplication, "", "en")
-                                .await;
-                            disconnect_chain_reverse(&chain).await;
-                            return Err(ConnectError::Retriable(Msg::JumpKeyAuthError {
-                                detail: e.to_string(),
-                            }));
-                        }
-                    }
-                }
-                Err(e) => tracing::debug!("Cannot load key {}: {}", key_path, e),
-            }
-        }
-
-        let outcome = if pubkey_authed {
-            AuthOutcome {
-                authed: true,
-                pubkey_uploaded: None,
-            }
-        } else {
-            // Phase 2: retire the key-only connection and open a brand-new one
-            // (fresh TCP+SSH for the entry hop, a new channel through the same
-            // previous hops otherwise) so the password attempt gets a clean
-            // MaxAuthTries budget. Whether phase 1 merely refused every key or
-            // was disconnected outright, this mirrors a second ssh invocation.
-            let _ = session
-                .disconnect(russh::Disconnect::ByApplication, "", "en")
-                .await;
-            match open_hop_connection(chain.last(), hop, ssh_config.clone(), hop_forward_tx).await
-            {
-                Ok((s2, rx2)) => {
-                    session = s2;
-                    disconnect_rx = rx2;
-                }
-                Err(e) => {
-                    disconnect_chain_reverse(&chain).await;
-                    return Err(e);
-                }
-            }
-
-            match password_phase(
-                &mut session,
-                Some(hop.user.as_str()),
-                &hop.host,
-                hop.port,
-                "jump",
-                &config.id,
-                password_senders,
-                app,
-                hop_ctx,
-            )
-            .await
-            {
-                Ok(o) => o,
-                Err(e) => {
-                    let _ = session
-                        .disconnect(russh::Disconnect::ByApplication, "", "en")
-                        .await;
-                    disconnect_chain_reverse(&chain).await;
-                    return Err(ConnectError::Retriable(Msg::JumpPasswordPhaseError {
-                        detail: e.to_string(),
-                    }));
-                }
-            }
-        };
-
-        if !outcome.authed {
-            // Wrong credentials on this hop — stop, don't loop the prompt.
-            let _ = session
-                .disconnect(russh::Disconnect::ByApplication, "", "en")
-                .await;
-            disconnect_chain_reverse(&chain).await;
-            return Err(ConnectError::Fatal(hop_auth_failure_msg(
-                idx,
-                total,
-                &hop.user,
-                &hop.host,
-            )));
-        }
-        match outcome.pubkey_uploaded {
-            Some(true) => {
-                let msg = if total == 1 {
-                    Msg::PubkeyUploaded {
-                        host: hop.host.clone(),
-                        hop_index: None,
-                        hop_total: None,
-                    }
-                } else {
-                    Msg::PubkeyUploaded {
-                        host: hop.host.clone(),
-                        hop_index: Some(idx + 1),
-                        hop_total: Some(total),
-                    }
-                };
-                emit_notice(app, &config.id, "success", &msg);
-            }
-            Some(false) => {
-                let msg = if total == 1 {
-                    Msg::PubkeyUploadFailed {
-                        host: hop.host.clone(),
-                        hop_index: None,
-                        hop_total: None,
-                    }
-                } else {
-                    Msg::PubkeyUploadFailed {
-                        host: hop.host.clone(),
-                        hop_index: Some(idx + 1),
-                        hop_total: Some(total),
-                    }
-                };
-                emit_notice(app, &config.id, "warn", &msg);
-            }
-            None => {}
-        }
+        let (session, disconnect_rx, _pubkey_uploaded) = auth_single_hop(
+            &chain,
+            chain.last(),
+            hop,
+            config.identity_file.as_deref(),
+            ssh_config.clone(),
+            hop_forward_tx,
+            hop_ctx,
+            &config.id,
+            &config.id,
+            password_senders,
+            app,
+            PwCtx { source: PW_SOURCE_TUNNEL, host_id: None },
+        )
+        .await?;
 
         chain.push(session);
         disconnect_rxs.push(disconnect_rx);
@@ -1010,6 +897,199 @@ async fn establish_session(
         disconnect_rxs,
         forward_rx,
     })
+}
+
+/// Two-phase auth for ONE hop: phase 1 tries local key files on its own
+/// connection; on failure the connection is retired and a brand-new one is
+/// opened for phase 2 (password / keyboard-interactive, saved-password
+/// attempt first, keychain rejection deletes the entry). This is the exact
+/// body of the former `establish_session` per-hop loop, extracted so the
+/// jump-host test path shares it verbatim (B1.2/N9).
+///
+/// On failure the hop's own session AND `prev_chain` are already disconnected
+/// (best-effort, farthest first); the caller only needs to propagate the
+/// error. On success the caller owns the authenticated session and its
+/// disconnect signal.
+///
+/// `session_id` keys the `password_senders` slot and doubles as the password
+/// payload id (tunnel: config id; jump test: `jumptest:{host_id}`).
+/// `notice_id` is the emit_notice id (pubkey upload feedback).
+/// `ctx` is the prompt-origin context for the password payload (D5).
+#[allow(clippy::too_many_arguments)]
+async fn auth_single_hop(
+    prev_chain: &[russh::client::Handle<SshClientHandler>],
+    prev: Option<&russh::client::Handle<SshClientHandler>>,
+    hop: &Hop,
+    identity_file: Option<&str>,
+    ssh_config: Arc<russh::client::Config>,
+    forward_tx: Option<mpsc::UnboundedSender<ForwardedConn>>,
+    hop_ctx: Option<(usize, usize)>,
+    session_id: &str,
+    notice_id: &str,
+    password_senders: &PasswordSenders,
+    app: &tauri::AppHandle,
+    ctx: PwCtx<'_>,
+) -> Result<
+    (
+        russh::client::Handle<SshClientHandler>,
+        oneshot::Receiver<()>,
+        // AuthOutcome.pubkey_uploaded of this hop, for the jump-test result
+        // event; the tunnel path ignores it (it emits the notice itself).
+        Option<bool>,
+    ),
+    ConnectError,
+> {
+    // 1-based hop position for the structured failure/upload messages. A None
+    // hop_ctx is the single-hop case (v1.4 byte-stable shape: hop fields
+    // omitted), matching the hop_ctx computation in `establish_session`.
+    let (idx, total) = match hop_ctx {
+        Some((one_based, total)) => (one_based - 1, total),
+        None => (0, 1),
+    };
+
+    // Phase 1: a fresh connection that only tries local key files. The
+    // entry hop connects directly; later hops open a channel over the
+    // already-authenticated chain.
+    let opened = open_hop_connection(prev, hop, ssh_config.clone(), forward_tx.clone()).await;
+    let (mut session, mut disconnect_rx) = match opened {
+        Ok(v) => v,
+        Err(e) => {
+            disconnect_chain_reverse(prev_chain).await;
+            return Err(e);
+        }
+    };
+
+    let mut pubkey_authed = false;
+    for key_path in key_paths(identity_file) {
+        let p = std::path::Path::new(&key_path);
+        if !p.exists() {
+            continue;
+        }
+        match russh_keys::load_secret_key(p, None) {
+            Ok(kp) => {
+                match try_publickey_auth(&mut session, &hop.user, kp, &key_path, "jump").await {
+                    Ok(true) => {
+                        pubkey_authed = true;
+                        break;
+                    }
+                    Ok(false) => {}
+                    Err(e) => {
+                        let _ = session
+                            .disconnect(russh::Disconnect::ByApplication, "", "en")
+                            .await;
+                        disconnect_chain_reverse(prev_chain).await;
+                        return Err(ConnectError::Retriable(Msg::JumpKeyAuthError {
+                            detail: e.to_string(),
+                        }));
+                    }
+                }
+            }
+            Err(e) => tracing::debug!("Cannot load key {}: {}", key_path, e),
+        }
+    }
+
+    let outcome = if pubkey_authed {
+        AuthOutcome {
+            authed: true,
+            pubkey_uploaded: None,
+        }
+    } else {
+        // Phase 2: retire the key-only connection and open a brand-new one
+        // (fresh TCP+SSH for the entry hop, a new channel through the same
+        // previous hops otherwise) so the password attempt gets a clean
+        // MaxAuthTries budget. Whether phase 1 merely refused every key or
+        // was disconnected outright, this mirrors a second ssh invocation.
+        let _ = session
+            .disconnect(russh::Disconnect::ByApplication, "", "en")
+            .await;
+        match open_hop_connection(prev, hop, ssh_config.clone(), forward_tx).await {
+            Ok((s2, rx2)) => {
+                session = s2;
+                disconnect_rx = rx2;
+            }
+            Err(e) => {
+                disconnect_chain_reverse(prev_chain).await;
+                return Err(e);
+            }
+        }
+
+        match password_phase(
+            &mut session,
+            Some(hop.user.as_str()),
+            &hop.host,
+            hop.port,
+            "jump",
+            session_id,
+            password_senders,
+            app,
+            hop_ctx,
+            ctx,
+        )
+        .await
+        {
+            Ok(o) => o,
+            Err(e) => {
+                let _ = session
+                    .disconnect(russh::Disconnect::ByApplication, "", "en")
+                    .await;
+                disconnect_chain_reverse(prev_chain).await;
+                return Err(ConnectError::Retriable(Msg::JumpPasswordPhaseError {
+                    detail: e.to_string(),
+                }));
+            }
+        }
+    };
+
+    if !outcome.authed {
+        // Wrong credentials on this hop — stop, don't loop the prompt.
+        let _ = session
+            .disconnect(russh::Disconnect::ByApplication, "", "en")
+            .await;
+        disconnect_chain_reverse(prev_chain).await;
+        return Err(ConnectError::Fatal(hop_auth_failure_msg(
+            idx,
+            total,
+            &hop.user,
+            &hop.host,
+        )));
+    }
+    match outcome.pubkey_uploaded {
+        Some(true) => {
+            let msg = if total == 1 {
+                Msg::PubkeyUploaded {
+                    host: hop.host.clone(),
+                    hop_index: None,
+                    hop_total: None,
+                }
+            } else {
+                Msg::PubkeyUploaded {
+                    host: hop.host.clone(),
+                    hop_index: Some(idx + 1),
+                    hop_total: Some(total),
+                }
+            };
+            emit_notice(app, notice_id, "success", &msg);
+        }
+        Some(false) => {
+            let msg = if total == 1 {
+                Msg::PubkeyUploadFailed {
+                    host: hop.host.clone(),
+                    hop_index: None,
+                    hop_total: None,
+                }
+            } else {
+                Msg::PubkeyUploadFailed {
+                    host: hop.host.clone(),
+                    hop_index: Some(idx + 1),
+                    hop_total: Some(total),
+                }
+            };
+            emit_notice(app, notice_id, "warn", &msg);
+        }
+        None => {}
+    }
+
+    Ok((session, disconnect_rx, outcome.pubkey_uploaded))
 }
 
 /// Max time to wait for the initial TCP+SSH handshake to the jump host.
@@ -1258,9 +1338,12 @@ async fn authenticate_keyboard_interactive(
 }
 
 /// Build the `tunnel://password-required` payload. Single-hop (hop=None) has
-/// exactly the v1.4 key set; multi-hop adds 1-based `hopIndex`/`hopTotal` so
-/// the UI can label which hop is asking (C2). `prompt` is a structured `Msg`
-/// rendered by the frontend in the user's language.
+/// exactly the v1.4 key set plus `source`; multi-hop adds 1-based
+/// `hopIndex`/`hopTotal` so the UI can label which hop is asking (C2).
+/// `prompt` is a structured `Msg` rendered by the frontend in the user's
+/// language. `ctx` carries the explicit prompt origin (D5): tunnel prompts
+/// always say `"tunnel"`, jump-test prompts say `"jumpTest"` plus the library
+/// `hostId` the frontend routes cancellation to (B5.2).
 fn password_payload(
     id: &str,
     prompt: &Msg,
@@ -1268,6 +1351,7 @@ fn password_payload(
     host: &str,
     need_username: bool,
     hop: Option<(usize, usize)>,
+    ctx: PwCtx<'_>,
 ) -> serde_json::Value {
     let mut payload = serde_json::json!({
         "id": id,
@@ -1275,7 +1359,11 @@ fn password_payload(
         "layer": layer,
         "host": host,
         "needUsername": need_username,
+        "source": ctx.source,
     });
+    if let Some(host_id) = ctx.host_id {
+        payload["hostId"] = serde_json::json!(host_id);
+    }
     if let Some((index, total)) = hop {
         payload["hopIndex"] = serde_json::json!(index);
         payload["hopTotal"] = serde_json::json!(total);
@@ -1306,6 +1394,7 @@ async fn password_phase(
     password_senders: &PasswordSenders,
     app: &tauri::AppHandle,
     hop: Option<(usize, usize)>,
+    ctx: PwCtx<'_>,
 ) -> Result<AuthOutcome> {
     let need_username = user.is_none();
 
@@ -1349,7 +1438,7 @@ async fn password_phase(
             host: host.to_string(),
         },
     };
-    let payload = password_payload(id, &prompt, layer, host, need_username, hop);
+    let payload = password_payload(id, &prompt, layer, host, need_username, hop, ctx);
     let _ = app.emit("tunnel://password-required", payload);
 
     match tokio::time::timeout(Duration::from_secs(300), rx).await {
@@ -1519,6 +1608,7 @@ async fn setup_second_layer(
         password_senders,
         app,
         None,
+        PwCtx { source: PW_SOURCE_TUNNEL, host_id: None },
     )
     .await
     .map_err(|e| {
@@ -1536,7 +1626,7 @@ async fn setup_second_layer(
 
 /// Read a specific .pub file's text, trimmed. None if unreadable/empty or the
 /// path is not a .pub under ~/.ssh (guard against arbitrary reads).
-fn read_pubkey_file(path: &str) -> Option<String> {
+pub(crate) fn read_pubkey_file(path: &str) -> Option<String> {
     let p = std::path::Path::new(path);
     // Only allow reading .pub files inside ~/.ssh.
     let ssh_dir = dirs::home_dir()?.join(".ssh");
@@ -1688,7 +1778,7 @@ pub(crate) fn list_public_keys() -> Vec<crate::model::PublicKeyInfo> {
 }
 
 /// Append `pubkey` to the remote host's ~/.ssh/authorized_keys if not present.
-async fn append_authorized_key(
+pub(crate) async fn append_authorized_key(
     session: &russh::client::Handle<SshClientHandler>,
     pubkey: &str,
 ) -> Result<()> {
@@ -1739,6 +1829,457 @@ fn key_paths(identity_file: Option<&str>) -> Vec<String> {
         .iter()
         .map(|name| home.join(".ssh").join(name).to_string_lossy().to_string())
         .collect()
+}
+
+// ─── Jump-host test helpers (authorized_keys + failure classification) ───────
+
+/// `true` when a line is a parseable authorized_keys key entry: non-empty,
+/// not a comment, first token looks like a key type (`ssh-`/`ecdsa-`/`sk-`
+/// prefix, covering `ssh-ed25519`, `ecdsa-sha2-*` and sk- variants), and the
+/// second token decodes as strict base64. Lines with an options prefix
+/// (`command="..." ssh-ed25519 AAA...`) fail the type check on purpose so
+/// they can never be selected for deletion (H1: unparseable lines are kept).
+fn is_parsable_key_line(line: &str) -> bool {
+    use base64::Engine as _;
+    let mut tokens = line.split_whitespace();
+    let Some(key_type) = tokens.next() else {
+        return false;
+    };
+    let Some(blob) = tokens.next() else {
+        return false;
+    };
+    // Anything after the blob is the comment; its presence is fine.
+    if !key_type.starts_with("ssh-")
+        && !key_type.starts_with("ecdsa-")
+        && !key_type.starts_with("sk-")
+    {
+        return false;
+    }
+    base64::engine::general_purpose::STANDARD.decode(blob).is_ok()
+}
+
+/// Parse a remote authorized_keys file into display entries (B9.3/H1).
+/// Empty lines and `#` comments are structural: they produce NO entry (the
+/// read-filter-write path preserves them via the raw content; the panel never
+/// shows them). Unparseable lines produce an entry with `parse_ok: false` and
+/// empty type/blob so the panel can show them verbatim and keep them
+/// undeletable. The raw line is kept byte-for-byte (minus the `\n`; a `\r`
+/// stays as-is so fingerprints compare against what the frontend sees).
+pub(crate) fn parse_authorized_keys(raw: &str) -> Vec<crate::model::AuthorizedKeyEntry> {
+    use crate::model::AuthorizedKeyEntry;
+    let mut out = Vec::new();
+    for line in raw.split('\n') {
+        let bare = line.strip_suffix('\r').unwrap_or(line);
+        if bare.trim().is_empty() || bare.starts_with('#') {
+            continue; // structural line (blank or comment): not an entry
+        }
+        let parts: Vec<&str> = bare.split_whitespace().collect();
+        let key_type = parts.first().copied().unwrap_or("");
+        let blob = parts.get(1).copied().unwrap_or("");
+        let comment = if parts.len() > 2 {
+            parts[2..].join(" ")
+        } else {
+            String::new()
+        };
+        let parse_ok = is_parsable_key_line(bare);
+        out.push(AuthorizedKeyEntry {
+            line: line.to_string(),
+            key_type: if parse_ok { key_type.to_string() } else { String::new() },
+            blob_b64: if parse_ok { blob.to_string() } else { String::new() },
+            comment,
+            parse_ok,
+        });
+    }
+    out
+}
+
+/// Remove exactly the given whole lines from an authorized_keys file (A6).
+/// Matching is whole-line exact after `\r`-tolerance (a trailing `\r` on the
+/// remote line does not defeat a LF-only request). Lines that are not
+/// parseable key entries are ALWAYS kept even when listed — deleting a line
+/// the panel could not parse would silently drop configuration (H1). Empty
+/// lines, comments and every unlisted line are preserved byte-for-byte: no
+/// reordering, no re-encoding, nothing added or removed beyond the deleted
+/// lines and their newlines. Deleting every entry yields an empty string (a
+/// legal empty authorized_keys). Duplicate lines are all removed: repeated
+/// entries for the same key carry the same intent. Returns the new content
+/// and the number of removed lines.
+pub(crate) fn filter_authorized_keys(raw: &str, remove_lines: &[String]) -> (String, usize) {
+    let mut removed = 0usize;
+    let mut kept: Vec<&str> = Vec::new();
+    for line in raw.split('\n') {
+        let bare = line.strip_suffix('\r').unwrap_or(line);
+        if remove_lines.iter().any(|r| r == bare) && is_parsable_key_line(bare) {
+            removed += 1;
+            continue;
+        }
+        kept.push(line);
+    }
+    (kept.join("\n"), removed)
+}
+
+/// Run one remote command, capture stdout and the exit status. The loop does
+/// NOT break on Eof: OpenSSH sends EOF before ExitStatus, and breaking early
+/// would miss failures (the same shape as `append_authorized_key` but strict).
+async fn exec_capture(
+    session: &russh::client::Handle<SshClientHandler>,
+    cmd: &str,
+) -> Result<(String, Option<u32>)> {
+    let mut channel = session
+        .channel_open_session()
+        .await
+        .map_err(|e| anyhow!("open session channel: {}", e))?;
+    channel
+        .exec(true, cmd)
+        .await
+        .map_err(|e| anyhow!("exec failed: {}", e))?;
+    let mut stdout = Vec::new();
+    let mut status = None;
+    while let Some(msg) = channel.wait().await {
+        use russh::ChannelMsg;
+        match msg {
+            ChannelMsg::Data { data } => stdout.extend_from_slice(&data),
+            ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
+            _ => {}
+        }
+    }
+    Ok((String::from_utf8_lossy(&stdout).into_owned(), status))
+}
+
+/// Read the remote `~/.ssh/authorized_keys` verbatim (B9.2). The command
+/// appends a sentinel line; a read that dies mid-channel produces no sentinel
+/// and fails, which distinguishes "file missing/empty" (sentinel present,
+/// empty content) from a broken transport. No normalization: the raw content
+/// goes straight to the pure functions.
+pub(crate) async fn read_authorized_keys(
+    session: &russh::client::Handle<SshClientHandler>,
+) -> Result<String> {
+    const MARKER: &str = "__PORTUNNEL_EOF__";
+    let (stdout, status) = exec_capture(
+        session,
+        "cat ~/.ssh/authorized_keys 2>/dev/null; echo __PORTUNNEL_EOF__",
+    )
+    .await?;
+    if status != Some(0) {
+        return Err(anyhow!("remote cat exited with {:?}", status));
+    }
+    let idx = stdout
+        .find(MARKER)
+        .ok_or_else(|| anyhow!("missing EOF marker; channel interrupted"))?;
+    Ok(stdout[..idx].to_string())
+}
+
+/// Atomically replace the remote `~/.ssh/authorized_keys` with `content`
+/// (B9.4/H3). The content travels over the channel's stdin — it never becomes
+/// part of the shell command, so no quoting/escaping exists to get wrong
+/// (D7). `umask 077` + `chmod 600` give the temp file the owner-only
+/// permission set sshd requires (600 always satisfies it; the historical
+/// per-bit mode is intentionally not replicated). `mv` within the same
+/// directory is an atomic rename: any failure before it leaves the original
+/// file untouched, and after it the replacement is already in effect. A `mv`
+/// failure can leave the `authorized_keys.portunnel.tmp` residue behind; the
+/// next write reuses the same name, and sshd ignores it.
+pub(crate) async fn write_authorized_keys(
+    session: &russh::client::Handle<SshClientHandler>,
+    content: &str,
+) -> Result<()> {
+    const SCRIPT: &str = "umask 077; cat > ~/.ssh/authorized_keys.portunnel.tmp\nchmod 600 ~/.ssh/authorized_keys.portunnel.tmp\nmv -f ~/.ssh/authorized_keys.portunnel.tmp ~/.ssh/authorized_keys && echo __PORTUNNEL_OK__";
+    let mut channel = session
+        .channel_open_session()
+        .await
+        .map_err(|e| anyhow!("open session channel: {}", e))?;
+    channel
+        .exec(true, SCRIPT)
+        .await
+        .map_err(|e| anyhow!("exec failed: {}", e))?;
+    channel
+        .data(content.as_bytes())
+        .await
+        .map_err(|e| anyhow!("stdin write failed: {}", e))?;
+    channel
+        .eof()
+        .await
+        .map_err(|e| anyhow!("stdin close failed: {}", e))?;
+
+    let mut stdout = Vec::new();
+    let mut status = None;
+    while let Some(msg) = channel.wait().await {
+        use russh::ChannelMsg;
+        match msg {
+            ChannelMsg::Data { data } => stdout.extend_from_slice(&data),
+            ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
+            _ => {}
+        }
+    }
+    let output = String::from_utf8_lossy(&stdout);
+    if status != Some(0) {
+        return Err(anyhow!(
+            "remote write exited with {:?}; output: {}",
+            status,
+            output.trim()
+        ));
+    }
+    if !output.contains("__PORTUNNEL_OK__") {
+        return Err(anyhow!("remote write not confirmed; output: {}", output.trim()));
+    }
+    Ok(())
+}
+
+/// Map a connect/auth error to the test outcome kind (B1.4). The 15s
+/// handshake timeout is `timeout`. Explicit auth failure is `auth`: that
+/// covers a rejected password AND a password prompt abandoned by its own
+/// 300s timeout — both come back as `!authed` and are wrapped in
+/// `Fatal(HopAuthFailed)`. A user-initiated cancel never reaches this
+/// function (the cancel branch of `run_jump_test` emits `cancelled`
+/// directly). Only russh-level errors escaping `password_phase` are wrapped
+/// into `Retriable(JumpPasswordPhaseError)` and classify as `unreachable`,
+/// next to the connect/channel failures. The original Msg travels back for
+/// the row/banners. Tests NEVER retry (no backoff loop in `run_jump_test`).
+pub(crate) fn classify_test_outcome(err: ConnectError) -> (&'static str, Option<Msg>) {
+    match err {
+        ConnectError::Retriable(msg @ Msg::JumpConnectTimeout { .. }) => ("timeout", Some(msg)),
+        ConnectError::Fatal(msg) => ("auth", Some(msg)),
+        ConnectError::Retriable(msg) => ("unreachable", Some(msg)),
+    }
+}
+
+/// Verify that the private key at `path` can actually log in to `hop` (D9):
+/// a fresh connection (15s handshake timeout, same budget as the tunnel
+/// entry), the key loaded from disk, public-key auth only — no keychain read,
+/// no password prompt. Used by "upload & replace" before the old key may be
+/// deleted (B10.1). Errors come back as structured Msgs; a key that loads but
+/// is rejected returns `Ok(false)`.
+pub(crate) async fn verify_private_key_login(
+    hop: &Hop,
+    private_key_path: &str,
+) -> std::result::Result<bool, Msg> {
+    let ssh_config = Arc::new(russh::client::Config {
+        keepalive_interval: Some(Duration::from_secs(15)),
+        keepalive_max: 3,
+        ..Default::default()
+    });
+    let (mut session, _disconnect_rx) = connect_jump_host(ssh_config, hop, None)
+        .await
+        .map_err(|e| match e {
+            ConnectError::Fatal(m) | ConnectError::Retriable(m) => m,
+        })?;
+    let load_result = russh_keys::load_secret_key(std::path::Path::new(private_key_path), None);
+    let outcome = match load_result {
+        Ok(kp) => try_publickey_auth(&mut session, &hop.user, kp, private_key_path, "jumptest")
+            .await
+            .map_err(|e| Msg::JumpReplaceLoginFailed {
+                detail: e.to_string(),
+            }),
+        Err(e) => Err(Msg::JumpReplaceLoginFailed {
+            detail: e.to_string(),
+        }),
+    };
+    let _ = session
+        .disconnect(russh::Disconnect::ByApplication, "", "en")
+        .await;
+    outcome
+}
+
+/// Emit one `jump://test-result` event (D10). `kind` is one of
+/// verified/timeout/unreachable/auth/cancelled/failed; `message` carries the
+/// structured failure reason when present, `pubkey_uploaded` the upload
+/// outcome when the user asked for one.
+fn emit_jump_test_result(
+    app: &tauri::AppHandle,
+    host_id: &str,
+    seq: u64,
+    kind: &str,
+    message: Option<&Msg>,
+    pubkey_uploaded: Option<bool>,
+) {
+    let mut outcome = serde_json::json!({ "kind": kind });
+    if let Some(m) = message {
+        outcome["message"] = serde_json::to_value(m).unwrap_or(serde_json::Value::Null);
+    }
+    if let Some(uploaded) = pubkey_uploaded {
+        outcome["pubkey_uploaded"] = serde_json::json!(uploaded);
+    }
+    let _ = app.emit(
+        "jump://test-result",
+        serde_json::json!({ "host_id": host_id, "seq": seq, "outcome": outcome }),
+    );
+}
+
+/// Drive one jump-host connection test to completion (B1, §4.1). The task
+/// races the whole connect+auth future against the cancel oneshot (D4): on
+/// cancel the future is dropped mid-flight (dropping it closes the russh
+/// session), the pending password slot is removed so a still-open modal is
+/// not left waiting, and a `cancelled` result is emitted. Verify mode
+/// disconnects immediately after a successful auth (B1.3 — no listener, no
+/// reconnect task, no state-map entry); panel mode deposits the
+/// authenticated session in the manager BEFORE emitting the result (§4.1
+/// ordering: the frontend may call `list_authorized_keys` as soon as the
+/// event arrives). There is NO retry loop — a failure is final (B1.4).
+/// Never touches the tunnel state map or `tunnel://state-changed` (B6.2).
+pub(crate) async fn run_jump_test(
+    host: crate::model::JumpHost,
+    mode: crate::model::JumpTestMode,
+    seq: u64,
+    mut cancel_rx: oneshot::Receiver<()>,
+    password_senders: PasswordSenders,
+    app: tauri::AppHandle,
+) {
+    let session_id = format!("jumptest:{}", host.id);
+    let hop = Hop {
+        user: host.user.clone(),
+        host: host.host.clone(),
+        port: host.port,
+    };
+    let ssh_config = Arc::new(russh::client::Config {
+        keepalive_interval: Some(Duration::from_secs(15)),
+        keepalive_max: 3,
+        ..Default::default()
+    });
+
+    let auth_fut = auth_single_hop(
+        &[], // no previous hops: the test connects to the entry hop directly
+        None,
+        &hop,
+        host.identity_file.as_deref(),
+        ssh_config,
+        None, // no forwarding on a test connection
+        None, // single hop: no hop context
+        &session_id,
+        &host.id, // pubkey-upload notices carry the host id, not a tunnel id
+        &password_senders,
+        &app,
+        PwCtx { source: PW_SOURCE_JUMP_TEST, host_id: Some(&host.id) },
+    );
+
+    tokio::select! {
+        // B1.6/A3: the cancel branch wins immediately at any point of the
+        // connect+auth, including a 5-minute password wait. Dropping
+        // `auth_fut` here closes the hop's connection.
+        _ = &mut cancel_rx => {
+            password_senders.lock().unwrap().remove(&session_id);
+            emit_jump_test_result(&app, &host.id, seq, "cancelled", None, None);
+        }
+        res = auth_fut => match res {
+            Ok((session, _disconnect_rx, pubkey_uploaded)) => match mode {
+                crate::model::JumpTestMode::Verify => {
+                    // B1.3: test-through means disconnect now.
+                    let _ = session
+                        .disconnect(russh::Disconnect::ByApplication, "", "en")
+                        .await;
+                    emit_jump_test_result(&app, &host.id, seq, "verified", None, pubkey_uploaded);
+                }
+
+                crate::model::JumpTestMode::Panel => {
+                    // D12/§4.1: store the session BEFORE emitting so the
+                    // panel can use it the moment the event arrives; finish
+                    // the registry entry in the same short lock.
+                    let session = Arc::new(TokioMutex::new(session));
+                    {
+                        let mgr = app.state::<crate::commands::AppManager>();
+                        let mut m = mgr.lock().await;
+                        m.open_panel_session(&host.id, seq, session);
+                        m.finish_jump_test(&host.id, seq);
+                    }
+                    emit_jump_test_result(&app, &host.id, seq, "verified", None, pubkey_uploaded);
+                    return;
+                }
+            },
+            Err(e) => {
+                let (kind, msg) = classify_test_outcome(e);
+                emit_jump_test_result(&app, &host.id, seq, kind, msg.as_ref(), None);
+            }
+        }
+    }
+
+    // Every non-panel exit finishes the registry entry through a short
+    // AppManager lock (same shape as mark_external's task callback).
+    let mgr = app.state::<crate::commands::AppManager>();
+    mgr.lock().await.finish_jump_test(&host.id, seq);
+}
+
+/// "Upload & replace" state machine (B10, §4.9), fully injected so tests can
+/// drive every branch without a remote host (A7). Strict ordering: append
+/// FIRST, remove only after a real login attempt with the new key succeeded
+/// (B10.2 — no branch ever removes before appending).
+///
+/// Steps:
+/// 1. No paired private key → refuse BEFORE any remote write: nothing
+///    appended, nothing removed (D8/JD1).
+/// 2. `append(new_pub)` fails → nothing changed remotely, warning verbatim.
+/// 3. `try_login()`:
+///    - Ok(true)  → `remove(old_line)`; its failure leaves both keys in
+///      place (new key already on the remote) and the warning verbatim.
+///    - Ok(false) / Err → old key untouched, new key stays, login-failure
+///      warning (Err passes the original structured Msg through: a connect
+///      timeout should read as a timeout, not as "rejected").
+#[allow(clippy::type_complexity)]
+pub(crate) async fn replace_authorized_key_flow<Append, AppendFut, Remove, RemoveFut, TryLogin, TryLoginFut>(
+    append: Append,
+    remove: Remove,
+    try_login: TryLogin,
+    paired_private: Option<String>,
+    // Display name of the selected local .pub (for the no-private-key
+    // warning); the flow itself only needs the file's content.
+    pub_name: String,
+    old_line: String,
+    new_pub: String,
+) -> crate::model::AuthorizedKeyReplaceResult
+where
+    Append: FnOnce(String) -> AppendFut,
+    AppendFut: std::future::Future<Output = std::result::Result<(), Msg>>,
+    Remove: FnOnce(String) -> RemoveFut,
+    RemoveFut: std::future::Future<Output = std::result::Result<usize, Msg>>,
+    TryLogin: FnOnce() -> TryLoginFut,
+    TryLoginFut: std::future::Future<Output = std::result::Result<bool, Msg>>,
+{
+    use crate::model::AuthorizedKeyReplaceResult;
+
+    // Step 1: no paired private key — the login retry can never succeed.
+    let Some(_private) = paired_private.as_ref() else {
+        return AuthorizedKeyReplaceResult {
+            replaced: false,
+            new_key_added: false,
+            warning: Some(Msg::JumpReplaceNoPrivateKey { name: pub_name }),
+        };
+    };
+
+    // Step 2: append the new key first (B10.2).
+    if let Err(e) = append(new_pub).await {
+        return AuthorizedKeyReplaceResult {
+            replaced: false,
+            new_key_added: false,
+            warning: Some(e),
+        };
+    }
+
+    // Step 3: verify the new key can actually log in, then (and only then)
+    // remove the old line.
+    match try_login().await {
+        Ok(true) => match remove(old_line).await {
+            Ok(_) => AuthorizedKeyReplaceResult {
+                replaced: true,
+                new_key_added: true,
+                warning: None,
+            },
+            Err(e) => AuthorizedKeyReplaceResult {
+                replaced: false,
+                new_key_added: true,
+                warning: Some(e),
+            },
+        },
+        Ok(false) => AuthorizedKeyReplaceResult {
+            replaced: false,
+            new_key_added: true,
+            warning: Some(Msg::JumpReplaceLoginFailed {
+                detail: "server rejected the new key".to_string(),
+            }),
+        },
+        Err(e) => AuthorizedKeyReplaceResult {
+            replaced: false,
+            new_key_added: true,
+            warning: Some(e),
+        },
+    }
 }
 
 #[cfg(test)]
@@ -1920,7 +2461,15 @@ mod tests {
             user: "u".into(),
             host: "host".into(),
         };
-        let v = password_payload("id", &prompt, "jump", "host", false, None);
+        let v = password_payload(
+            "id",
+            &prompt,
+            "jump",
+            "host",
+            false,
+            None,
+            PwCtx { source: PW_SOURCE_TUNNEL, host_id: None },
+        );
 
         assert_eq!(v["id"], "id");
         assert_eq!(v["prompt"]["code"], "promptJumpPassword");
@@ -1928,20 +2477,416 @@ mod tests {
         assert_eq!(v["layer"], "jump");
         assert_eq!(v["host"], "host");
         assert_eq!(v["needUsername"], false);
+        // D5: tunnel prompts carry the explicit tunnel source (no hostId).
+        assert_eq!(v["source"], "tunnel");
+        assert!(v.get("hostId").is_none());
         assert!(v.get("hopIndex").is_none());
         assert!(v.get("hopTotal").is_none());
-        // Exact key set matches v1.4 (no extra fields).
-        assert_eq!(v.as_object().unwrap().len(), 5);
+        // v1.4 key set plus the explicit `source` field (no extra fields).
+        assert_eq!(v.as_object().unwrap().len(), 6);
     }
 
     #[test]
     fn password_payload_multi_hop_carries_index_and_total() {
         let prompt = Msg::PromptTargetLogin { host: "h2".into() };
-        let v = password_payload("id", &prompt, "jump", "h2", false, Some((2, 3)));
+        let v = password_payload(
+            "id",
+            &prompt,
+            "jump",
+            "h2",
+            false,
+            Some((2, 3)),
+            PwCtx { source: PW_SOURCE_TUNNEL, host_id: None },
+        );
 
         assert_eq!(v["prompt"]["code"], "promptTargetLogin");
         assert_eq!(v["hopIndex"], 2);
         assert_eq!(v["hopTotal"], 3);
         assert_eq!(v["host"], "h2");
+    }
+
+    #[test]
+    fn password_payload_jump_test_carries_source_and_host_id() {
+        let prompt = Msg::PromptJumpPassword {
+            user: "u".into(),
+            host: "h".into(),
+        };
+        let v = password_payload(
+            "jumptest:h1",
+            &prompt,
+            "jump",
+            "h",
+            false,
+            None,
+            PwCtx { source: PW_SOURCE_JUMP_TEST, host_id: Some("h1") },
+        );
+
+        // D5/B5.2: the jump-test origin is self-describing so Cancel routes to
+        // cancel_jump_test, never disconnect_tunnel.
+        assert_eq!(v["source"], "jumpTest");
+        assert_eq!(v["hostId"], "h1");
+        assert_eq!(v["id"], "jumptest:h1");
+    }
+
+    // ─── authorized_keys parse + filter (A6, B9.3/B9.4/H1) ──────────────────
+
+    const K1: &str = "ssh-ed25519 AAAA k1@example";
+    const K2: &str = "ssh-rsa BBBB k2@example";
+
+    #[test]
+    fn parse_keeps_parseable_lines_and_flags_bad_ones() {
+        let raw = format!(
+            "# lead comment\n\n{K1}\ngarbage line no keys\ncommand=\"x\" {K1}\n{K2}\r\n"
+        );
+        let entries = parse_authorized_keys(&raw);
+        // Structural lines (comment/empty) produce no entry.
+        assert_eq!(entries.len(), 4);
+        assert!(entries[0].parse_ok);
+        assert_eq!(entries[0].line, K1);
+        assert_eq!(entries[0].key_type, "ssh-ed25519");
+        assert_eq!(entries[0].blob_b64, "AAAA");
+        assert_eq!(entries[0].comment, "k1@example");
+        // A token-less line is a failed entry, verbatim.
+        assert!(!entries[1].parse_ok);
+        assert_eq!(entries[1].line, "garbage line no keys");
+        // An options prefix fails the type check (must stay undeletable).
+        assert!(!entries[2].parse_ok);
+        assert_eq!(entries[2].key_type, "");
+        // CRLF: the raw line keeps its \r, matching happens on the bare line.
+        assert!(entries[3].parse_ok);
+        assert_eq!(entries[3].line, format!("{K2}\r"));
+    }
+
+    #[test]
+    fn parse_never_yields_entries_for_empty_or_comment_lines() {
+        let entries = parse_authorized_keys("# c\n\n   \n\r\n");
+        assert!(entries.is_empty());
+    }
+
+    /// A6-1: exact-line removal keeps every other byte intact.
+    #[test]
+    fn filter_removes_exact_line_and_keeps_rest_byte_for_byte() {
+        let raw = format!("{K1}\n# comment\n\n{K2}\n");
+        let (out, removed) =
+            filter_authorized_keys(&raw, &[K2.to_string()]);
+        assert_eq!(removed, 1);
+        assert_eq!(out, format!("{K1}\n# comment\n\n"));
+    }
+
+    /// A6-2: unparseable lines survive even when explicitly listed.
+    #[test]
+    fn filter_always_keeps_unparseable_lines_even_if_listed() {
+        let raw = format!("garbage line\n{K1}\ncommand=\"x\" {K1}\n");
+        let (out, removed) = filter_authorized_keys(
+            &raw,
+            &["garbage line".to_string(), K1.to_string()],
+        );
+        assert_eq!(removed, 1); // only the real key entry went away
+        assert_eq!(out, format!("garbage line\ncommand=\"x\" {K1}\n"));
+    }
+
+    /// A6-3: empty lines and comments survive — even when listed for removal
+    /// (they can never parse as key entries, so the filter keeps them).
+    #[test]
+    fn filter_keeps_blank_and_comment_lines() {
+        let raw = format!("# c\n\n{K1}\n\n# tail\n");
+        let (out, removed) = filter_authorized_keys(
+            &raw,
+            &["# c".to_string(), "".to_string(), K1.to_string()],
+        );
+        assert_eq!(removed, 1);
+        assert_eq!(out, "# c\n\n\n# tail\n");
+    }
+
+    /// A6-4: duplicate lines are all removed (same key, same intent).
+    #[test]
+    fn filter_removes_every_duplicate_of_a_listed_line() {
+        let raw = format!("{K1}\n{K1}\n{K2}\n");
+        let (out, removed) = filter_authorized_keys(&raw, &[K1.to_string()]);
+        assert_eq!(removed, 2);
+        assert_eq!(out, format!("{K2}\n"));
+    }
+
+    /// A6-5: deleting every entry yields an empty file (legal remotely).
+    #[test]
+    fn filter_to_empty_when_everything_is_removed() {
+        let raw = format!("{K1}\n{K2}\n");
+        let (out, removed) =
+            filter_authorized_keys(&raw, &[K1.to_string(), K2.to_string()]);
+        assert_eq!(removed, 2);
+        assert_eq!(out, "");
+    }
+
+    /// A6-6: a trailing \r on the remote line does not defeat an LF request.
+    #[test]
+    fn filter_matches_with_crlf_tolerance() {
+        let raw = format!("{K1}\r\n{K2}\r\n");
+        let (out, removed) = filter_authorized_keys(&raw, &[K1.to_string()]);
+        assert_eq!(removed, 1);
+        // Surviving lines keep their original bytes, \r included.
+        assert_eq!(out, format!("{K2}\r\n"));
+    }
+
+    // ─── test outcome classification (B1.4) ──────────────────────────────────
+
+    #[test]
+    fn classify_maps_handshake_timeout_to_timeout_kind() {
+        let err = ConnectError::Retriable(Msg::JumpConnectTimeout {
+            host: "h".into(),
+            port: 22,
+            timeout_secs: 15,
+        });
+        let (kind, msg) = classify_test_outcome(err);
+        assert_eq!(kind, "timeout");
+        assert!(
+            matches!(msg, Some(Msg::JumpConnectTimeout { .. })),
+            "timeout keeps its message so the failed row/banner can show it"
+        );
+    }
+
+    #[test]
+    fn classify_maps_auth_failure_to_auth_kind_with_message() {
+        let err = ConnectError::Fatal(Msg::HopAuthFailed {
+            user: "u".into(),
+            host: "h".into(),
+            hop_index: None,
+            hop_total: None,
+        });
+        let (kind, msg) = classify_test_outcome(err);
+        assert_eq!(kind, "auth");
+        assert!(matches!(msg, Some(Msg::HopAuthFailed { .. })));
+    }
+
+    #[test]
+    fn classify_maps_other_network_errors_to_unreachable_kind() {
+        let err = ConnectError::Retriable(Msg::JumpConnectFailed {
+            detail: "refused".into(),
+        });
+        let (kind, msg) = classify_test_outcome(err);
+        assert_eq!(kind, "unreachable");
+        assert!(matches!(msg, Some(Msg::JumpConnectFailed { .. })));
+    }
+
+    // ─── upload & replace flow (A7, B10.1–B10.3) ─────────────────────────────
+
+    const OLD_LINE: &str = "ssh-ed25519 AAAA old@example";
+
+    /// A7 success branch: append → try_login(ok) → remove, old line deleted,
+    /// new key on the remote, no warning. The order log proves the strict
+    /// append-before-remove ordering (B10.2).
+    #[tokio::test]
+    async fn replace_flow_success_removes_old_after_login_ok() {
+        let order: Arc<StdMutex<Vec<&'static str>>> = Arc::default();
+        let remote: Arc<StdMutex<Vec<String>>> =
+            Arc::new(StdMutex::new(vec![OLD_LINE.to_string()]));
+
+        let result = replace_authorized_key_flow(
+            {
+                let order = order.clone();
+                let remote = remote.clone();
+                move |pk: String| {
+                    let order = order.clone();
+                    let remote = remote.clone();
+                    async move {
+                        order.lock().unwrap().push("append");
+                        remote.lock().unwrap().push(pk);
+                        Ok(())
+                    }
+                }
+            },
+            {
+                let order = order.clone();
+                let remote = remote.clone();
+                move |line: String| {
+                    let order = order.clone();
+                    let remote = remote.clone();
+                    async move {
+                        order.lock().unwrap().push("remove");
+                        let mut r = remote.lock().unwrap();
+                        let before = r.len();
+                        r.retain(|l| l != &line);
+                        Ok(before - r.len())
+                    }
+                }
+            },
+            {
+                let order = order.clone();
+                move || {
+                    let order = order.clone();
+                    async move {
+                        order.lock().unwrap().push("try_login");
+                        Ok::<bool, Msg>(true)
+                    }
+                }
+            },
+            Some("/home/u/.ssh/id_new".to_string()),
+            "id_new.pub".to_string(),
+            OLD_LINE.to_string(),
+            "ssh-ed25519 AAAA new@example".to_string(),
+        )
+        .await;
+
+        assert!(result.replaced);
+        assert!(result.new_key_added);
+        assert!(result.warning.is_none());
+        assert_eq!(
+            order.lock().unwrap().as_slice(),
+            &["append", "try_login", "remove"]
+        );
+        assert_eq!(*remote.lock().unwrap(), vec!["ssh-ed25519 AAAA new@example"]);
+    }
+
+    /// A7 failure branch: login attempt rejected → old key UNTOUCHED, new key
+    /// stays, warning produced (B10.1). remove is never reached.
+    #[tokio::test]
+    async fn replace_flow_login_rejected_keeps_old_key_and_warns() {
+        let order: Arc<StdMutex<Vec<&'static str>>> = Arc::default();
+        let remote: Arc<StdMutex<Vec<String>>> =
+            Arc::new(StdMutex::new(vec![OLD_LINE.to_string()]));
+
+        let result = replace_authorized_key_flow(
+            {
+                let order = order.clone();
+                let remote = remote.clone();
+                move |pk: String| {
+                    let order = order.clone();
+                    let remote = remote.clone();
+                    async move {
+                        order.lock().unwrap().push("append");
+                        remote.lock().unwrap().push(pk);
+                        Ok(())
+                    }
+                }
+            },
+            {
+                let order = order.clone();
+                move |_: String| {
+                    let order = order.clone();
+                    async move {
+                        order.lock().unwrap().push("remove");
+                        Ok::<usize, Msg>(1)
+                    }
+                }
+            },
+            {
+                let order = order.clone();
+                move || {
+                    let order = order.clone();
+                    async move {
+                        order.lock().unwrap().push("try_login");
+                        Ok::<bool, Msg>(false)
+                    }
+                }
+            },
+            Some("/home/u/.ssh/id_new".to_string()),
+            "id_new.pub".to_string(),
+            OLD_LINE.to_string(),
+            "ssh-ed25519 AAAA new@example".to_string(),
+        )
+        .await;
+
+        assert!(!result.replaced);
+        assert!(result.new_key_added);
+        assert!(matches!(
+            result.warning,
+            Some(Msg::JumpReplaceLoginFailed { .. })
+        ));
+        assert_eq!(
+            order.lock().unwrap().as_slice(),
+            &["append", "try_login"]
+        );
+        // Old key intact; the appended new key stays (shown as-is in the UI).
+        assert_eq!(
+            *remote.lock().unwrap(),
+            vec![OLD_LINE, "ssh-ed25519 AAAA new@example"]
+        );
+    }
+
+    /// A7 / B10.3 / JD1: no paired private key → the flow refuses BEFORE any
+    /// remote write (append/remove never called): old key kept, nothing added.
+    #[tokio::test]
+    async fn replace_flow_without_private_key_short_circuits() {
+        let order: Arc<StdMutex<Vec<&'static str>>> = Arc::default();
+        let remote: Arc<StdMutex<Vec<String>>> =
+            Arc::new(StdMutex::new(vec![OLD_LINE.to_string()]));
+
+        let result = replace_authorized_key_flow(
+            {
+                let order = order.clone();
+                move |_: String| {
+                    let order = order.clone();
+                    async move {
+                        order.lock().unwrap().push("append");
+                        Ok::<(), Msg>(())
+                    }
+                }
+            },
+            {
+                let order = order.clone();
+                move |_: String| {
+                    let order = order.clone();
+                    async move {
+                        order.lock().unwrap().push("remove");
+                        Ok::<usize, Msg>(1)
+                    }
+                }
+            },
+            {
+                let order = order.clone();
+                move || {
+                    let order = order.clone();
+                    async move {
+                        order.lock().unwrap().push("try_login");
+                        Ok::<bool, Msg>(true)
+                    }
+                }
+            },
+            None, // the B10.3 branch under test
+            "id_new.pub".to_string(),
+            OLD_LINE.to_string(),
+            "ssh-ed25519 AAAA new@example".to_string(),
+        )
+        .await;
+
+        assert!(!result.replaced);
+        assert!(!result.new_key_added);
+        assert_eq!(
+            result.warning,
+            Some(Msg::JumpReplaceNoPrivateKey {
+                name: "id_new.pub".to_string()
+            })
+        );
+        // Strict: nothing ran — no append, no login, no remove.
+        assert!(order.lock().unwrap().is_empty());
+        assert_eq!(*remote.lock().unwrap(), vec![OLD_LINE]);
+    }
+
+    /// Append failure leaves the remote unchanged and surfaces the verbatim
+    /// warning (B10.1 second sentence: the failure is reported as-is).
+    #[tokio::test]
+    async fn replace_flow_append_failure_changes_nothing() {
+        let result = replace_authorized_key_flow(
+            move |_: String| {
+                async move {
+                    Err(Msg::CommandFailed {
+                        detail: "remote write failed".to_string(),
+                    })
+                }
+            },
+            move |_: String| async move { Ok::<usize, Msg>(1) },
+            || async move { Ok::<bool, Msg>(true) },
+            Some("/home/u/.ssh/id_new".to_string()),
+            "id_new.pub".to_string(),
+            OLD_LINE.to_string(),
+            "ssh-ed25519 AAAA new@example".to_string(),
+        )
+        .await;
+
+        assert!(!result.replaced);
+        assert!(!result.new_key_added);
+        assert!(matches!(
+            result.warning,
+            Some(Msg::CommandFailed { .. })
+        ));
     }
 }

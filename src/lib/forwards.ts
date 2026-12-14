@@ -26,7 +26,7 @@ export function summarizeForwards(
   };
 }
 
-/** Port-column text, preserving the existing remote/dynamic wording (R3.7). */
+/** Port-column text for local/dynamic rules is the bare port number. */
 export function describePort(f: ForwardSpec, t: Translate): string {
   switch (f.kind) {
     case "remote":
@@ -38,7 +38,7 @@ export function describePort(f: ForwardSpec, t: Translate): string {
       );
     case "local":
     case "dynamic":
-      return `:${f.local_port}`;
+      return `${f.local_port}`;
     default:
       return "—";
   }

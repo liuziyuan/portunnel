@@ -67,8 +67,11 @@ export default function TunnelWorkspace({
     [tunnels, filter],
   );
   const groups = useMemo(
-    () => buildGroups(filtered, groupOrder),
-    [filtered, groupOrder],
+    () =>
+      // The list keeps the state-first order; cards stay in name order so
+      // connecting a tunnel never makes the grid jump around.
+      buildGroups(filtered, groupOrder, view === "list" ? "state" : "name"),
+    [filtered, groupOrder, view],
   );
   const collapsed = useMemo(() => new Set(collapsedGroups), [collapsedGroups]);
   const canDrag = !filtering;

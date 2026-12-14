@@ -9,18 +9,22 @@ import Overlay from "./Overlay";
 import SelectField from "./SelectField";
 interface Props {
   request: PasswordRequiredPayload;
+  /** Jump-host library alias, resolved by the caller when the prompt comes
+   * from a jump-host test (B5.1: the title must name the host being tested). */
+  alias?: string;
   notify: Notify;
   onClose: () => void;
   /** User explicitly gave up on this login (✕ / Cancel) — the tunnel connection
    * attempt should be aborted, not just the modal hidden (otherwise the
    * backend keeps waiting on this prompt up to its 5-minute timeout and the
-   * tunnel stays stuck yellow "Connecting" with no way to tell it's dead). */
+   * tunnel stays stuck yellow "Connecting" with no way to tell it's dead).
+   * Routing by origin happens in the caller (D5): jump-test → cancel test. */
   onCancel: () => void;
 }
 
-export default function PasswordModal({ request, notify, onClose, onCancel }: Props) {
+export default function PasswordModal({ request, alias, notify, onClose, onCancel }: Props) {
   const { t } = useTranslation();
-  const { id, prompt, layer, host, needUsername, hopIndex, hopTotal } = request;
+  const { id, prompt, layer, host, needUsername, hopIndex, hopTotal, source } = request;
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [save, setSave] = useState(false);
@@ -97,11 +101,15 @@ export default function PasswordModal({ request, notify, onClose, onCancel }: Pr
   };
 
   const multiHop = layer === "jump" && hopTotal !== undefined && hopTotal > 1;
-  const title = layer === "target"
-    ? t("pw.targetTitle")
-    : multiHop
-      ? t("pw.hopTitle", { hopIndex, hopTotal, host })
-      : t("pw.needPwTitle");
+  // B5.1: a jump-test prompt is recognisable as a host verification, naming
+  // the library alias (host address as the fallback).
+  const title = source === "jumpTest"
+    ? t("pw.jumpTestTitle", { alias: alias ?? host })
+    : layer === "target"
+      ? t("pw.targetTitle")
+      : multiHop
+        ? t("pw.hopTitle", { hopIndex, hopTotal, host })
+        : t("pw.needPwTitle");
   const hostLabel = layer === "target" ? t("pw.targetHostLabel") : t("pw.jumpHostLabel");
 
   return (

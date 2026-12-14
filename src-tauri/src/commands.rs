@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -189,10 +190,328 @@ pub async fn delete_jump_host(
     if count > 0 {
         return Err(Msg::JumpHostInUse { count });
     }
+    // §4.10: kill any zombie test task / panel session BEFORE persisting, so
+    // a deleted host can never raise a password prompt again. Both cleanups
+    // are idempotent; the task side finishes against a missing entry without
+    // error.
+    m.cancel_jump_test(&id);
+    if let Some(session) = m.close_panel_session(&id) {
+        tokio::spawn(async move {
+            let s = session.lock().await;
+            let _ = s
+                .disconnect(russh::Disconnect::ByApplication, "", "en")
+                .await;
+        });
+    }
     let next_hosts: Vec<JumpHost> =
         m.jump_hosts().iter().filter(|h| h.id != id).cloned().collect();
     store::save_jump_hosts(&next_hosts).map_err(command_failed)?;
     m.set_jump_hosts(next_hosts);
+    Ok(())
+}
+
+// ─── Jump-host connection test & keys panel (B1/B5/B8/B9/B10) ────────────────
+
+/// Start a one-shot connection test for a jump host (B1.1). Returns the
+/// registration seq; the actual result arrives on `jump://test-result` (the
+/// test can sit in a password prompt for minutes — a synchronous return would
+/// block the IPC, D10). Registration refuses a second concurrent test for the
+/// same host (D3/A8). The password-senders Arc is cloned into the task so the
+/// task never re-locks the manager for prompts.
+#[tauri::command]
+pub async fn start_jump_test(
+    id: String,
+    mode: crate::model::JumpTestMode,
+    mgr: State<'_, AppManager>,
+    app: tauri::AppHandle,
+) -> Result<u64, Msg> {
+    let (host, cancel_rx, seq, password_senders) = {
+        let mut m = mgr.lock().await;
+        let host = m
+            .get_jump_host(&id)
+            .ok_or(Msg::JumpHostNotFound)?
+            .clone();
+        let cancel_rx = m.register_jump_test(&id)?;
+        let seq = m
+            .jump_test_seq_of(&id)
+            .expect("register_jump_test just inserted the entry");
+        let password_senders = m.password_senders.clone();
+        (host, cancel_rx, seq, password_senders)
+    };
+    tokio::spawn(tunnel::run_jump_test(
+        host,
+        mode,
+        seq,
+        cancel_rx,
+        password_senders,
+        app.clone(),
+    ));
+    Ok(seq)
+}
+
+/// Cancel the running test for a jump host (B1.6/B5.2). Idempotent; returns
+/// whether a test was actually cancelled. NEVER calls disconnect_tunnel —
+/// the test shares nothing with tunnels (B6.2).
+#[tauri::command]
+pub async fn cancel_jump_test(
+    id: String,
+    mgr: State<'_, AppManager>,
+) -> Result<bool, Msg> {
+    let mut m = mgr.lock().await;
+    Ok(m.cancel_jump_test(&id))
+}
+
+/// Clear the keychain password saved for this jump host (B8.2). Idempotency
+/// is `store::delete_password`'s NoEntry → Ok(()) semantics (A5): this
+/// command is a thin single-entry wrapper (the jump host has no second layer,
+/// so `password_delete_targets`' multi-target sweep does not apply).
+#[tauri::command]
+pub async fn clear_jump_password(
+    id: String,
+    mgr: State<'_, AppManager>,
+) -> Result<(), Msg> {
+    let host = {
+        let m = mgr.lock().await;
+        m.get_jump_host(&id)
+            .ok_or(Msg::JumpHostNotFound)?
+            .clone()
+    };
+    store::delete_password(&host.user, &host.host, host.port)
+        .map_err(command_failed)
+}
+
+/// Whether a keychain password is saved for this jump host (B8.2): the row
+/// menu disables "clear saved password" when there is none. Read-only.
+#[tauri::command]
+pub async fn jump_has_saved_password(
+    id: String,
+    mgr: State<'_, AppManager>,
+) -> Result<bool, Msg> {
+    let host = {
+        let m = mgr.lock().await;
+        m.get_jump_host(&id)
+            .ok_or(Msg::JumpHostNotFound)?
+            .clone()
+    };
+    Ok(store::get_password(&host.user, &host.host, host.port).is_some())
+}
+
+/// The panel session for `id`, or JumpPanelNotOpen (§4.2: the command layer
+/// raises the structured error; the frontend offers retry).
+async fn panel_session(
+    id: &str,
+    mgr: &State<'_, AppManager>,
+) -> Result<Arc<TokioMutex<russh::client::Handle<crate::tunnel::SshClientHandler>>>, Msg> {
+    let m = mgr.lock().await;
+    m.panel_session_for(id).ok_or(Msg::JumpPanelNotOpen)
+}
+
+/// List the remote authorized_keys for the panel (B9.2/B9.3). Live read, no
+/// persistence (N6/N8); parse errors travel as entries with parse_ok=false.
+#[tauri::command]
+pub async fn list_authorized_keys(
+    id: String,
+    mgr: State<'_, AppManager>,
+) -> Result<Vec<crate::model::AuthorizedKeyEntry>, Msg> {
+    let session = panel_session(&id, &mgr).await?;
+    let s = session.lock().await;
+    let raw = tunnel::read_authorized_keys(&s)
+        .await
+        .map_err(|e| Msg::AuthorizedKeysReadFailed { detail: e.to_string() })?;
+    Ok(tunnel::parse_authorized_keys(&raw))
+}
+
+/// Delete the given whole lines from the remote authorized_keys (B9.4).
+/// read → parse → filter (exact whole lines; unparseable lines survive
+/// unconditionally) → atomic write. removed == 0 skips the write entirely
+/// (the selection is already gone remotely — the frontend asks to refresh).
+#[tauri::command]
+pub async fn delete_authorized_keys(
+    id: String,
+    lines: Vec<String>,
+    mgr: State<'_, AppManager>,
+) -> Result<crate::model::AuthorizedKeysDeleteResult, Msg> {
+    let session = panel_session(&id, &mgr).await?;
+    let s = session.lock().await;
+    let raw = tunnel::read_authorized_keys(&s)
+        .await
+        .map_err(|e| Msg::AuthorizedKeysReadFailed { detail: e.to_string() })?;
+    let before = tunnel::parse_authorized_keys(&raw)
+        .into_iter()
+        .filter(|e| e.parse_ok)
+        .count();
+    let (content, removed) = tunnel::filter_authorized_keys(&raw, &lines);
+    if removed == 0 {
+        return Ok(crate::model::AuthorizedKeysDeleteResult {
+            removed: 0,
+            before,
+            after: before,
+        });
+    }
+    tunnel::write_authorized_keys(&s, &content)
+        .await
+        .map_err(|e| Msg::AuthorizedKeysWriteFailed { detail: e.to_string() })?;
+    Ok(crate::model::AuthorizedKeysDeleteResult {
+        removed,
+        before,
+        after: before - removed,
+    })
+}
+
+/// Append one local .pub to the remote authorized_keys (B9.5). Blob-level
+/// idempotence: an identical key blob already on the remote reports
+/// `added: false` and writes nothing (same key, different comment counts as
+/// present).
+#[tauri::command]
+pub async fn upload_authorized_key(
+    id: String,
+    path: String,
+    mgr: State<'_, AppManager>,
+) -> Result<crate::model::AuthorizedKeyUploadResult, Msg> {
+    let session = panel_session(&id, &mgr).await?;
+    let pubkey = tunnel::read_pubkey_file(&path).ok_or(Msg::CommandFailed {
+        detail: format!("cannot read public key {}: expected a non-empty .pub under ~/.ssh", path),
+    })?;
+    let s = session.lock().await;
+    let raw = tunnel::read_authorized_keys(&s)
+        .await
+        .map_err(|e| Msg::AuthorizedKeysReadFailed { detail: e.to_string() })?;
+    let new_blob = pubkey.split_whitespace().nth(1).unwrap_or_default();
+    let already = tunnel::parse_authorized_keys(&raw)
+        .into_iter()
+        .any(|e| e.parse_ok && e.blob_b64 == new_blob);
+    if already {
+        return Ok(crate::model::AuthorizedKeyUploadResult { added: false });
+    }
+    tunnel::append_authorized_key(&s, &pubkey)
+        .await
+        .map_err(|e| Msg::AuthorizedKeysWriteFailed { detail: e.to_string() })?;
+    Ok(crate::model::AuthorizedKeyUploadResult { added: true })
+}
+
+/// "Upload & replace" (B10): append the new key, verify the paired private
+/// key can really log in (fresh 15s connection, key auth only), and remove
+/// the old line only after a successful login. A missing paired private key
+/// refuses BEFORE any remote write (D8/JD1).
+#[tauri::command]
+pub async fn replace_authorized_key(
+    id: String,
+    old_line: String,
+    pub_path: String,
+    mgr: State<'_, AppManager>,
+) -> Result<crate::model::AuthorizedKeyReplaceResult, Msg> {
+    let session = panel_session(&id, &mgr).await?;
+    let host = {
+        let m = mgr.lock().await;
+        m.get_jump_host(&id).ok_or(Msg::JumpHostNotFound)?.clone()
+    };
+    let hop = crate::model::Hop {
+        user: host.user,
+        host: host.host,
+        port: host.port,
+    };
+    let pubkey = tunnel::read_pubkey_file(&pub_path).ok_or(Msg::CommandFailed {
+        detail: format!("cannot read public key {}: expected a non-empty .pub under ~/.ssh", pub_path),
+    })?;
+    let pub_name = std::path::Path::new(&pub_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| pub_path.clone());
+    // Paired private key = same path without the .pub extension (H6).
+    let paired_private = {
+        let priv_path = std::path::Path::new(&pub_path).with_extension("");
+        priv_path
+            .exists()
+            .then(|| priv_path.to_string_lossy().to_string())
+    };
+
+    let result = tunnel::replace_authorized_key_flow(
+        {
+            let session = session.clone();
+            move |pk: String| {
+                let session = session.clone();
+                async move {
+                    let s = session.lock().await;
+                    tunnel::append_authorized_key(&s, &pk)
+                        .await
+                        .map_err(|e| Msg::CommandFailed {
+                            detail: e.to_string(),
+                        })
+                }
+            }
+        },
+        {
+            let session = session.clone();
+            let old = old_line.clone();
+            move |_line: String| {
+                let session = session.clone();
+                let old = old.clone();
+                async move {
+                    let s = session.lock().await;
+                    let raw = tunnel::read_authorized_keys(&s)
+                        .await
+                        .map_err(|e| Msg::AuthorizedKeysReadFailed {
+                            detail: e.to_string(),
+                        })?;
+                    let (content, removed) =
+                        tunnel::filter_authorized_keys(&raw, &[old]);
+                    tunnel::write_authorized_keys(&s, &content)
+                        .await
+                        .map_err(|e| Msg::AuthorizedKeysWriteFailed {
+                            detail: e.to_string(),
+                        })?;
+                    Ok(removed)
+                }
+            }
+        },
+        {
+            let hop = hop.clone();
+            let paired_private = paired_private.clone();
+            move || {
+                let hop = hop.clone();
+                let paired_private = paired_private.clone();
+                async move {
+                    match paired_private {
+                        Some(p) => tunnel::verify_private_key_login(&hop, &p).await,
+                        // Unreachable through the flow (it short-circuits on
+                        // a missing pair first); kept defensive.
+                        None => Ok(false),
+                    }
+                }
+            }
+        },
+        paired_private,
+        pub_name,
+        old_line,
+        pubkey,
+    )
+    .await;
+    Ok(result)
+}
+
+/// Close the keys panel session (D12) and — per JD2 — cancel a still-running
+/// test for the same host (idempotent), so a panel login that is stuck in a
+/// password prompt cannot outlive its closed panel. Both cleanups are
+/// best-effort; a dead session still closes successfully.
+#[tauri::command]
+pub async fn close_jump_panel(
+    id: String,
+    mgr: State<'_, AppManager>,
+) -> Result<(), Msg> {
+    let session = {
+        let mut m = mgr.lock().await;
+        let session = m.close_panel_session(&id);
+        m.cancel_jump_test(&id); // JD2; idempotent
+        session
+    };
+    if let Some(session) = session {
+        tokio::spawn(async move {
+            let s = session.lock().await;
+            let _ = s
+                .disconnect(russh::Disconnect::ByApplication, "", "en")
+                .await;
+        });
+    }
     Ok(())
 }
 

@@ -3222,10 +3222,11 @@ dependencies = [
 
 [[package]]
 name = "portunnel"
-version = "2.1.2"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "base64 0.22.1",
  "dirs 5.0.1",
  "keyring",
  "russh",

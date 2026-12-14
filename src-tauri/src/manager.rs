@@ -3,10 +3,10 @@ use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 use std::time::Duration;
 
 use tauri::Manager;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot, Mutex as TokioMutex};
 
 use crate::model::{
-    jump_host_reference_count, ForwardSpec, JumpHost, PasswordResponse, TunnelConfig,
+    jump_host_reference_count, ForwardSpec, JumpHost, Msg, PasswordResponse, TunnelConfig,
     TunnelInfo, TunnelState,
 };
 use crate::probe::{self, PortStatus};
@@ -14,6 +14,27 @@ use crate::tunnel::{self, PasswordSenders, StateMap, TunnelControl};
 
 struct TunnelHandle {
     control_tx: mpsc::Sender<TunnelControl>,
+}
+
+/// One in-flight jump-host connection test (B6.1/D4): the oneshot cancel
+/// signal the task races against, plus the registration seq used by
+/// `finish_jump_test` to keep a late finisher from deleting a newer task's
+/// slot (ABA guard).
+pub struct JumpTestEntry {
+    pub cancel_tx: oneshot::Sender<()>,
+    pub seq: u64,
+}
+
+/// The authenticated session a `panel`-mode test deposited for the
+/// authorized-keys panel (D12). Single instance: the frontend modal is
+/// naturally exclusive, and `open_panel_session` retires any previous one.
+pub struct JumpPanelSession {
+    pub host_id: String,
+    /// Registration seq of the panel-mode test that deposited this session
+    /// (audit trail; matching is by host_id, the modal is single-instance).
+    #[allow(dead_code)]
+    pub seq: u64,
+    pub session: Arc<TokioMutex<russh::client::Handle<crate::tunnel::SshClientHandler>>>,
 }
 
 pub struct TunnelManager {
@@ -27,6 +48,13 @@ pub struct TunnelManager {
     pub state_map: StateMap,
     /// Pending password responses (tunnel tasks wait on these)
     pub password_senders: PasswordSenders,
+    /// In-flight jump-host tests, keyed by jump host id (B6.1: at most one
+    /// per host; a second registration is refused, not cancelled).
+        jump_tests: HashMap<String, JumpTestEntry>,
+    /// Monotonic seq handed out by `register_jump_test` (ABA guard).
+        jump_test_seq: u64,
+    /// The keys panel's authenticated session, if one is open (D12).
+        panel_session: Option<JumpPanelSession>,
 }
 
 impl TunnelManager {
@@ -37,6 +65,9 @@ impl TunnelManager {
             handles: HashMap::new(),
             state_map: Arc::new(StdRwLock::new(HashMap::new())),
             password_senders: Arc::new(StdMutex::new(HashMap::new())),
+            jump_tests: HashMap::new(),
+            jump_test_seq: 0,
+            panel_session: None,
         }
     }
 
@@ -59,6 +90,110 @@ impl TunnelManager {
     /// Live reference count for delete protection (never persisted).
     pub fn jump_host_usage(&self, id: &str) -> usize {
         jump_host_reference_count(&self.configs, id)
+    }
+
+    // ─── Jump-host test registry & keys-panel session (B1/B6/B9, D3/D4/D12) ──
+
+    /// Register a jump-host test. A second concurrent test for the same host
+    /// is REFUSED (D3 — never auto-cancel the previous one: it may be sitting
+    /// in a password prompt the user is typing into). Returns the cancel
+    /// receiver the task must race against.
+        pub fn register_jump_test(&mut self, id: &str) -> Result<oneshot::Receiver<()>, Msg> {
+        if self.jump_tests.contains_key(id) {
+            let alias = self
+                .get_jump_host(id)
+                .map(|h| h.alias.clone())
+                .unwrap_or_else(|| id.to_string());
+            return Err(Msg::JumpTestAlreadyRunning { alias });
+        }
+        self.jump_test_seq += 1;
+        let (cancel_tx, cancel_rx) = oneshot::channel::<()>();
+        self.jump_tests.insert(
+            id.to_string(),
+            JumpTestEntry {
+                cancel_tx,
+                seq: self.jump_test_seq,
+            },
+        );
+        Ok(cancel_rx)
+    }
+
+    /// Cancel the running test for `id`: remove the entry and fire the oneshot
+    /// (the task's race branch then cleans its pending password slot). Returns
+    /// false when no test is running — idempotent (B1.6).
+        pub fn cancel_jump_test(&mut self, id: &str) -> bool {
+        match self.jump_tests.remove(id) {
+            Some(entry) => {
+                let _ = entry.cancel_tx.send(());
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Task completion callback. Only the entry whose seq matches the task's
+    /// own registration is removed: a cancelled task A finishing late must not
+    /// delete task B's freshly registered slot (ABA guard).
+        pub fn finish_jump_test(&mut self, id: &str, seq: u64) {
+        if self.jump_tests.get(id).map(|e| e.seq) == Some(seq) {
+            self.jump_tests.remove(id);
+        }
+    }
+
+    /// The seq of the currently registered test for `id` (the command layer
+    /// reads it in the same lock segment as `register_jump_test` and passes
+    /// it to the spawned task).
+    pub fn jump_test_seq_of(&self, id: &str) -> Option<u64> {
+        self.jump_tests.get(id).map(|e| e.seq)
+    }
+
+    /// Deposit the authenticated panel session, retiring any previous one
+    /// (single instance; a stale session is disconnected best-effort).
+        pub fn open_panel_session(
+        &mut self,
+        host_id: &str,
+        seq: u64,
+        session: Arc<TokioMutex<russh::client::Handle<crate::tunnel::SshClientHandler>>>,
+    ) {
+        if let Some(old) = self.panel_session.take() {
+            tokio::spawn(async move {
+                let handle = old.session.lock().await;
+                let _ = handle
+                    .disconnect(russh::Disconnect::ByApplication, "", "en")
+                    .await;
+            });
+        }
+        self.panel_session = Some(JumpPanelSession {
+            host_id: host_id.to_string(),
+            seq,
+            session,
+        });
+    }
+
+    /// The panel session for `id`, only when it belongs to that host.
+    /// (`Err(JumpPanelNotOpen)` is raised at the command layer.)
+        pub fn panel_session_for(
+        &self,
+        id: &str,
+    ) -> Option<Arc<TokioMutex<russh::client::Handle<crate::tunnel::SshClientHandler>>>> {
+        self.panel_session
+            .as_ref()
+            .filter(|s| s.host_id == id)
+            .map(|s| s.session.clone())
+    }
+
+    /// Close the panel session for `id`, returning its handle so the caller
+    /// can disconnect. Returns None when no matching session exists —
+    /// idempotent (JD2 pairs this with cancel_jump_test).
+        pub fn close_panel_session(
+        &mut self,
+        id: &str,
+    ) -> Option<Arc<TokioMutex<russh::client::Handle<crate::tunnel::SshClientHandler>>>> {
+        if self.panel_session.as_ref().is_some_and(|s| s.host_id == id) {
+            self.panel_session.take().map(|s| s.session)
+        } else {
+            None
+        }
     }
 
     pub fn list_tunnels(&self) -> Vec<TunnelInfo> {
@@ -264,5 +399,75 @@ impl TunnelManager {
         self.handles
             .get(id)
             .map_or(false, |h| !h.control_tx.is_closed())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host(id: &str, alias: &str) -> JumpHost {
+        JumpHost {
+            id: id.to_string(),
+            alias: alias.to_string(),
+            user: "u".to_string(),
+            host: "h".to_string(),
+            port: 22,
+            identity_file: None,
+            note: None,
+        }
+    }
+
+    fn manager_with_hosts() -> TunnelManager {
+        TunnelManager::new(Vec::new(), vec![host("h1", "Alpha"), host("h2", "Beta")])
+    }
+
+    /// A8 (B6.1/D3): a second concurrent registration for the same host is
+    /// refused with the alias in the message; a different host still works.
+    #[test]
+    fn second_registration_for_same_host_is_refused() {
+        let mut m = manager_with_hosts();
+        assert!(m.register_jump_test("h1").is_ok());
+        let err = m.register_jump_test("h1").unwrap_err();
+        assert_eq!(
+            err,
+            Msg::JumpTestAlreadyRunning {
+                alias: "Alpha".to_string()
+            }
+        );
+        // Another host is unaffected.
+        assert!(m.register_jump_test("h2").is_ok());
+    }
+
+    /// B1.6: cancel is idempotent — a first cancel fires the oneshot and
+    /// returns true; cancelling again (or an unknown id) returns false.
+    #[tokio::test]
+    async fn cancel_is_idempotent_and_fires_the_oneshot() {
+        let mut m = manager_with_hosts();
+        let mut cancel_rx = m.register_jump_test("h1").expect("registered");
+        assert!(m.cancel_jump_test("h1"));
+        assert!(!m.cancel_jump_test("h1"));
+        assert!(!m.cancel_jump_test("nope"));
+        // The task side actually observes the signal.
+        assert!(cancel_rx.try_recv().is_ok());
+    }
+
+    /// finish only removes the entry when the seq matches the finishing
+    /// task's own registration: a cancelled task A finishing after task B
+    /// registered must not delete B's slot (ABA guard).
+    #[test]
+    fn finish_with_stale_seq_keeps_the_newer_entry() {
+        let mut m = manager_with_hosts();
+        let _rx_a = m.register_jump_test("h1").expect("task A registered");
+        let seq_a = m.jump_test_seq;
+        assert!(m.cancel_jump_test("h1"), "cancel task A");
+        // Task A's late finish arrives AFTER task B has taken the slot.
+        let _rx_b = m.register_jump_test("h1").expect("task B registered");
+        let seq_b = m.jump_test_seq;
+        assert_ne!(seq_a, seq_b);
+        m.finish_jump_test("h1", seq_a); // stale — must be ignored
+        assert!(m.jump_tests.contains_key("h1"), "task B's slot survives");
+        m.finish_jump_test("h1", seq_b); // current — removes it
+        assert!(!m.jump_tests.contains_key("h1"));
     }
 }

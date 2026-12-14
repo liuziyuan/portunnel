@@ -1,6 +1,6 @@
 [package]
 name = "portunnel"
-version = "2.1.2"
+version = "2.2.0"
 description = "SSH Tunnel Manager"
 authors = ["you"]
 edition = "2021"
@@ -37,6 +37,8 @@ anyhow = "1"
 uuid = { version = "1", features = ["v4"] }
 shell-words = "1"
 dirs = "5"
+# Strict base64 validation of authorized_keys blobs (already in the tree via russh-keys).
+base64 = "0.22"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"

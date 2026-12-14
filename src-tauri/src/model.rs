@@ -747,6 +747,23 @@ pub enum Msg {
     JumpHostMigrationFailed { detail: String },
     JumpHostIdentityMissing { path: String },
 
+    // ── Jump-host test & authorized-keys panel (tunnel.rs / manager.rs / commands.rs) ──
+    /// B6.1 (D3): a connection test is already running for this host — refuse,
+    /// never auto-cancel the previous one.
+    JumpTestAlreadyRunning { alias: String },
+    /// Panel session lookup raced a close/restart; the frontend can retry (B9.6).
+    JumpPanelNotOpen,
+    /// Reading the remote authorized_keys failed (B9.6).
+    AuthorizedKeysReadFailed { detail: String },
+    /// Writing the remote authorized_keys failed; the original file is intact (B9.4/H3).
+    AuthorizedKeysWriteFailed { detail: String },
+    /// Replace picked a .pub with no paired private key — the login retry can
+    /// never succeed, so nothing was written and the old key stays (D8/JD1).
+    JumpReplaceNoPrivateKey { name: String },
+    /// The appended new key failed its login verification; the old key is
+    /// untouched and the new key stays on the remote (B10.1).
+    JumpReplaceLoginFailed { detail: String },
+
     // ── Startup migration warnings (store.rs, pulled via get_startup_warning) ──
     MigrationFailed { legacy_dir: String, detail: String },
     MigrationPartialFailed {
@@ -813,6 +830,58 @@ pub struct PasswordResponse {
     pub username: Option<String>,
     /// Path to the local .pub file to upload after auth. None = don't upload.
     pub pubkey_path: Option<String>,
+}
+
+// ─── Jump-host test & authorized-keys panel (D10–D12) ────────────────────────
+
+/// What a jump-host connection test is for: `verify` disconnects right after a
+/// successful auth (B1.3); `panel` keeps the authenticated session alive in
+/// `TunnelManager::panel_session` for the authorized-keys panel (D12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum JumpTestMode {
+    Verify,
+    Panel,
+}
+
+/// One line of a remote authorized_keys file, kept verbatim. Unparseable lines
+/// carry empty `key_type`/`blob_b64`, `parse_ok: false`, and can never be
+/// deleted (H1 — the filter keeps them unconditionally).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthorizedKeyEntry {
+    /// The raw line, byte-for-byte (newline stripped; `\r` kept).
+    pub line: String,
+    pub key_type: String,
+    pub blob_b64: String,
+    /// May be empty; kept only for display.
+    pub comment: String,
+    pub parse_ok: bool,
+}
+
+/// Result of a bulk delete: counts for the frontend's before/after feedback (B9.4).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthorizedKeysDeleteResult {
+    pub removed: usize,
+    pub before: usize,
+    pub after: usize,
+}
+
+/// Result of uploading one local .pub to the remote (B9.5). `added: false`
+/// means the key's blob was already present — nothing was written.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthorizedKeyUploadResult {
+    pub added: bool,
+}
+
+/// Result of "upload & replace" (B10). `replaced` is true only when the old
+/// key's line was removed after the new key passed a real login attempt.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthorizedKeyReplaceResult {
+    pub replaced: bool,
+    /// True when the new key is (or was left) on the remote.
+    pub new_key_added: bool,
+    /// Structured warning for the failure variants (D8/B10.1).
+    pub warning: Option<Msg>,
 }
 
 #[cfg(test)]

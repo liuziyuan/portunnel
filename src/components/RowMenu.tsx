@@ -7,6 +7,8 @@ interface Props {
   tunnelName: string;
   onReconnect: () => void;
   onEdit: () => void;
+  /** Open the tunnel editor in duplicate mode (prefilled copy of this row). */
+  onDuplicate: () => void;
   onDelete: () => void;
   onClearPassword: () => void;
   /** Called after a successful action so App can close the overlay. */
@@ -14,8 +16,9 @@ interface Props {
 }
 
 /**
- * Shared row/card ⋯ menu (R6.7/R6.9): reconnect / edit / clear saved password
- * / delete with a two-step confirmation on each destructive action.
+ * Shared row/card ⋯ menu (R6.7/R6.9): reconnect / edit / duplicate / clear
+ * saved password / delete with a two-step confirmation on each destructive
+ * action. Duplicate, like edit, fires immediately — no confirmation.
  * Positioned by FloatingLayer; one overlay at a time in App.
  */
 export default function RowMenu({
@@ -23,6 +26,7 @@ export default function RowMenu({
   tunnelName,
   onReconnect,
   onEdit,
+  onDuplicate,
   onDelete,
   onClearPassword,
   onClose,
@@ -59,6 +63,17 @@ export default function RowMenu({
         }}
       >
         {t("card.edit")}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="row-menu__item"
+        onClick={() => {
+          onDuplicate();
+          onClose();
+        }}
+      >
+        {t("card.duplicate")}
       </button>
       <button
         type="button"
