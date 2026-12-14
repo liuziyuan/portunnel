@@ -1799,15 +1799,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Weak jump-host alias markers: must not compete with names/status/forwards. */
-.cell-name__via {
-  font-size: 11px;
-  color: var(--faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+/* Weak jump-host alias marker: must not compete with names/status/forwards. */
 .tunnel-card__via {
   font-size: 11px;
   color: var(--faint);

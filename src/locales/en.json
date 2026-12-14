@@ -118,8 +118,7 @@
     "dragHint": "Drag to reorder groups",
     "dragDisabledHint": "Dragging is disabled while searching or filtering",
     "groupCount": "{{count}} tunnels · {{connected}} connected",
-    "ungrouped": "Ungrouped",
-    "viaJumpHost": "via {{alias}}"
+    "ungrouped": "Ungrouped"
   },
   "state": {
     "Connected": "Connected",

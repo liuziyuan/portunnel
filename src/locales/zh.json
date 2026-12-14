@@ -118,8 +118,7 @@
     "dragHint": "拖动调整分组顺序",
     "dragDisabledHint": "搜索/筛选时不可拖动",
     "groupCount": "{{count}} 条 · 已连接 {{connected}}",
-    "ungrouped": "未分组",
-    "viaJumpHost": "经 {{alias}}"
+    "ungrouped": "未分组"
   },
   "state": {
     "Connected": "已连接",

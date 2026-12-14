@@ -44,6 +44,12 @@ export default function TunnelCard({
   const active = isActive(info);
   const failed = state.type === "Failed";
   const via = aliasFor(config, jumpHostById);
+  const hopText = hops
+    .map((h) => `${h.user}@${h.host}${h.port !== 22 ? `:${h.port}` : ""}`)
+    .join(" → ");
+  // Migration-generated aliases are "user@host", identical to the hop text;
+  // showing both would print the same address twice.
+  const showAlias = via !== null && via !== hopText;
 
   return (
     <article
@@ -102,15 +108,8 @@ export default function TunnelCard({
         <div className="tunnel-card__route-row">
           <span className="tunnel-card__route-label">{t("table.jump")}</span>
           <span className="tunnel-card__route-value">
-            {via && <span className="tunnel-card__via">{via} · </span>}
-            {hops.length === 0
-              ? "—"
-              : hops
-                  .map(
-                    (h) =>
-                      `${h.user}@${h.host}${h.port !== 22 ? `:${h.port}` : ""}`,
-                  )
-                  .join(" → ")}
+            {showAlias && <span className="tunnel-card__via">{via} · </span>}
+            {hops.length === 0 ? "—" : hopText}
           </span>
         </div>
       </div>

@@ -78,6 +78,11 @@ export default function TunnelTable({
     const hopText = hops
       .map((h) => `${h.user}@${h.host}${h.port !== 22 ? `:${h.port}` : ""}`)
       .join(" → ");
+    // The jump column prefers the library alias; manual tunnels have none, so
+    // they fall back to the resolved hop addresses. The title keeps the full
+    // address chain when it differs from the alias.
+    const jumpLabel = via ?? hopText;
+    const jumpTitle = via && via !== hopText ? `${via} · ${hopText}` : jumpLabel;
 
     return (
       <tr
@@ -91,15 +96,10 @@ export default function TunnelTable({
         </td>
         <td className="col-name">
           <div className="cell-name__title">{config.name}</div>
-          {(config.environment || via || state.type === "Failed") && (
+          {(config.environment || state.type === "Failed") && (
             <div className="cell-name__meta">
               {config.environment && (
                 <span className="env-chip">{config.environment.toUpperCase()}</span>
-              )}
-              {via && (
-                <span className="cell-name__via">
-                  {t("list.viaJumpHost", { alias: via })}
-                </span>
               )}
               {state.type === "Failed" && (
                 <span className="cell-name__error">
@@ -150,9 +150,9 @@ export default function TunnelTable({
           {targets.all.length === 0 ? (
             <span className="cell-muted">—</span>
           ) : (
-            <div className="cell-lines">
+            <div className="cell-lines" title={targets.all.join("\n")}>
               {targets.shown.map((line, i) => (
-                <div key={i} className="cell-line" title={line}>
+                <div key={i} className="cell-line">
                   {line}
                 </div>
               ))}
@@ -165,17 +165,11 @@ export default function TunnelTable({
           )}
         </td>
         <td className="col-jump">
-          {hops.length === 0 ? (
+          {jumpLabel === "" ? (
             <span className="cell-muted">—</span>
           ) : (
-            <div className="cell-jump" title={hopText}>
-              {hops.map((h, i) => (
-                <span key={i}>
-                  {i > 0 ? " → " : ""}
-                  {h.user}@{h.host}
-                  {h.port !== 22 ? `:${h.port}` : ""}
-                </span>
-              ))}
+            <div className="cell-jump" title={jumpTitle}>
+              {jumpLabel}
             </div>
           )}
         </td>
