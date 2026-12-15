@@ -403,7 +403,15 @@ export default function TunnelEditor(props: Props) {
   const notifyPortConflicts = (conflicts: PortConflict[]): void => {
     const otherPairs = conflicts
       .filter((c) => c.others.length > 0)
-      .map((c) => `${c.port} (${c.others.map((o) => o.name).join(", ")})`);
+      .map((c) =>
+        c.suggestion > 0
+          ? i18n.t("editor.portConflictPair", {
+              port: c.port,
+              names: c.others.map((o) => o.name).join(", "),
+              suggestion: c.suggestion,
+            })
+          : `${c.port} (${c.others.map((o) => o.name).join(", ")})`,
+      );
     if (otherPairs.length > 0) {
       notify("warn", i18n.t("editor.portConflictOthers", { pairs: otherPairs.join("; ") }));
     }
@@ -510,7 +518,17 @@ export default function TunnelEditor(props: Props) {
     return { jump_host_manual: true, identity_override: false };
   };
 
+  // Enter in any single-line input submits via the form's implicit submit
+  // (the save button is the first submit button in DOM order). Enter inside
+  // the command textarea still inserts a newline — the browser never fires
+  // implicit submit from a textarea, and IME composition enters are ignored.
+  const handleFormSubmit = (e: React.FormEvent): void => {
+    e.preventDefault();
+    void handleSave();
+  };
+
   const handleSave = async (): Promise<void> => {
+    if (saving) return;
     if (activeTab === "form") {
       setSubmitted(true);
       if (formErrors.length > 0) {
@@ -566,7 +584,7 @@ export default function TunnelEditor(props: Props) {
   return (
     <>
       <Overlay onClose={onClose}>
-      <div className="dialog-body">
+      <form className="dialog-body" onSubmit={handleFormSubmit}>
         <h2 className="dialog-title">
           {isEdit ? t("editor.editTitle") : t("editor.addTitle")}
         </h2>
@@ -755,20 +773,20 @@ export default function TunnelEditor(props: Props) {
                     />
                     <ErrorHints errors={shownErrors(`forwards[${i}].remotePort`)} t={t} />
                   </div>
-                  <button onClick={() => removeForward(i)} className="btn btn--ghost">{t("common.delete")}</button>
+                  <button type="button" onClick={() => removeForward(i)} className="btn btn--ghost">{t("common.delete")}</button>
                 </div>
               </div>
             ))}
             <ErrorHints errors={shownErrors("forwards")} t={t} />
             <div style={{ marginTop: 8 }}>
-              <button onClick={addForward} className="btn btn--ghost">{t("editor.addForward")}</button>
+              <button type="button" onClick={addForward} className="btn btn--ghost">{t("editor.addForward")}</button>
             </div>
             <div className="field-hint" style={{ marginTop: 8 }}>
               {t("editor.forwardsHint")}
             </div>
 
             <div style={{ marginTop: 12 }}>
-              <button onClick={() => setAdvancedOpen((v) => !v)} className="btn btn--ghost">
+              <button type="button" onClick={() => setAdvancedOpen((v) => !v)} className="btn btn--ghost">
                 {advancedOpen ? "▾ " : "▸ "}{t("editor.advanced")}
                 {shownErrors("identityFile").length > 0 && t("editor.advancedErrorSuffix")}
               </button>
@@ -947,16 +965,16 @@ export default function TunnelEditor(props: Props) {
         )}
 
         <div className="dialog-actions">
-          <button onClick={onClose} className="btn btn--ghost">{t("common.cancel")}</button>
+          <button type="button" onClick={onClose} className="btn btn--ghost">{t("common.cancel")}</button>
           <button
-            onClick={handleSave}
+            type="submit"
             disabled={saving}
             className="btn btn--primary"
           >
             {saving ? t("common.saving") : t("common.save")}
           </button>
         </div>
-      </div>
+      </form>
     </Overlay>
 
       {/* Sibling overlay: the main form above stays mounted, so unsaved
