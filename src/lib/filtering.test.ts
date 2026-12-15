@@ -142,7 +142,7 @@ describe("matchesTunnel", () => {
 });
 
 describe("sortWithinGroup", () => {
-  it("orders failed → connecting → connected → disconnected, then by name", () => {
+  it("orders by name only; state never moves a tunnel when it connects", () => {
     const items = [
       tunnel("d", { type: "Disconnected" }),
       tunnel("c2", { type: "Connected" }),
@@ -151,24 +151,11 @@ describe("sortWithinGroup", () => {
       tunnel("f", { type: "Failed", message: { code: "tunnelNotFound" } }),
     ];
     expect(sortWithinGroup(items).map((t) => t.config.name)).toEqual([
-      "f",
-      "r",
       "c1",
       "c2",
       "d",
-    ]);
-  });
-
-  it("name order ignores state so cards never jump when a tunnel connects", () => {
-    const items = [
-      tunnel("d", { type: "Disconnected" }),
-      tunnel("c", { type: "Connected" }),
-      tunnel("f", { type: "Failed", message: { code: "tunnelNotFound" } }),
-    ];
-    expect(sortWithinGroup(items, "name").map((t) => t.config.name)).toEqual([
-      "c",
-      "d",
       "f",
+      "r",
     ]);
   });
 
@@ -201,7 +188,7 @@ describe("buildGroups", () => {
     expect(groups[3].isUngrouped).toBe(true);
   });
 
-  it("sorts items within each group by state then name", () => {
+  it("sorts items within each group by name, regardless of state", () => {
     const groups = buildGroups(
       [
         tunnel("zz", { type: "Connected" }, { group: "G" }),
