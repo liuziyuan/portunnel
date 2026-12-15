@@ -175,6 +175,7 @@
     "identityInheritHint": "Inheriting writes the jump host's default identity on save; an override affects only this tunnel.",
     "identityMissing": "Identity file not found: {{path}}. The tunnel cannot use it when connecting.",
     "portConflictOthers": "These local ports are already used by other tunnels; connecting both at once will conflict: {{pairs}}.",
+    "portConflictPair": "{{port}} ({{names}}, try {{suggestion}} instead)",
     "portConflictSelf": "The same local port is used by more than one rule in this tunnel: {{ports}}.",
     "jumpUserLabel": "Jump username",
     "jumpUserPlaceholder": "Username for the jump host",
