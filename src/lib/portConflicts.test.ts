@@ -36,8 +36,40 @@ describe("findPortConflicts", () => {
     expect(
       findPortConflicts({ forwards: [spec(8080)] }, [tunnel("alpha", [spec(8080)])]),
     ).toEqual([
-      { port: 8080, others: [{ id: "alpha", name: "alpha" }], selfCount: 1 },
+      {
+        port: 8080,
+        others: [{ id: "alpha", name: "alpha" }],
+        selfCount: 1,
+        suggestion: 8081,
+      },
     ]);
+  });
+
+  it("suggests the first port not used by any known tunnel", () => {
+    expect(
+      findPortConflicts(
+        { forwards: [spec(8080)] },
+        [tunnel("alpha", [spec(8080), spec(8081)])],
+      )[0].suggestion,
+    ).toBe(8082);
+  });
+
+  it("skips consecutive ports taken by other tunnels", () => {
+    expect(
+      findPortConflicts({ forwards: [spec(8080)] }, [
+        tunnel("alpha", [spec(8080), spec(8081)]),
+        tunnel("beta", [spec(8082)]),
+      ])[0].suggestion,
+    ).toBe(8083);
+  });
+
+  it("suggestion avoids the candidate's own sibling rules", () => {
+    expect(
+      findPortConflicts(
+        { forwards: [spec(8080), spec(8081)] },
+        [tunnel("alpha", [spec(8080)])],
+      )[0].suggestion,
+    ).toBe(8082);
   });
 
   it("excludes the tunnel being edited from the comparison", () => {
@@ -52,7 +84,9 @@ describe("findPortConflicts", () => {
   it("reports a port repeated within the candidate tunnel", () => {
     expect(
       findPortConflicts({ forwards: [spec(8080), spec(8080)] }, []),
-    ).toEqual([{ port: 8080, others: [], selfCount: 2 }]);
+    ).toEqual([
+      { port: 8080, others: [], selfCount: 2, suggestion: 8081 },
+    ]);
   });
 
   it("ignores remote rules (their port lives on the server)", () => {
@@ -74,7 +108,12 @@ describe("findPortConflicts", () => {
         [tunnel("alpha", [spec(1080, "dynamic")])],
       ),
     ).toEqual([
-      { port: 1080, others: [{ id: "alpha", name: "alpha" }], selfCount: 1 },
+      {
+        port: 1080,
+        others: [{ id: "alpha", name: "alpha" }],
+        selfCount: 1,
+        suggestion: 1081,
+      },
     ]);
   });
 

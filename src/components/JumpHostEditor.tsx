@@ -243,11 +243,21 @@ export default function JumpHostEditor({
     onSaved(result, { thenTest });
   };
 
+  // Enter in any single-line input submits via the form's implicit submit;
+  // the "save" button is the first submit button in DOM order, so Enter
+  // saves without starting a test. The note textarea keeps newline-on-Enter
+  // (the browser never fires implicit submit from a textarea), and IME
+  // composition enters are ignored by the browser.
+  const handleFormSubmit = (e: React.FormEvent): void => {
+    e.preventDefault();
+    void handleSave(false);
+  };
+
   const title = mode === "edit" ? t("jumpHosts.editTitle") : t("jumpHosts.addTitle");
 
   return (
     <Overlay onClose={onClose}>
-      <div className="dialog-body">
+      <form className="dialog-body" onSubmit={handleFormSubmit}>
         <h2 className="dialog-title">{title}</h2>
 
         {mode === "edit" && usageCount > 0 && (
@@ -385,10 +395,9 @@ export default function JumpHostEditor({
             {t("common.cancel")}
           </button>
           <button
-            type="button"
+            type="submit"
             className="btn btn--ghost"
             disabled={saving}
-            onClick={() => handleSave(false)}
           >
             {saving ? t("common.saving") : t("common.save")}
           </button>
@@ -402,7 +411,7 @@ export default function JumpHostEditor({
             {saving ? t("common.saving") : t("jumpHosts.saveAndTest")}
           </button>
         </div>
-      </div>
+      </form>
     </Overlay>
   );
 }

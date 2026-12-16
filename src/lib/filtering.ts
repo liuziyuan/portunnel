@@ -115,36 +115,14 @@ export function matchesTunnel(info: TunnelInfo, filter: TunnelFilter): boolean {
     : picked.some((l) => owned.has(l));
 }
 
-function stateRank(state: TunnelState): number {
-  switch (state.type) {
-    case "Failed":
-      return 0;
-    case "Connecting":
-    case "Reconnecting":
-    case "PasswordRequired":
-      return 1;
-    case "Connected":
-      return 2;
-    default:
-      return 3;
-  }
-}
-
-/** Ordering inside a group: list prioritizes state, cards stay name-stable. */
-export type WithinGroupOrder = "state" | "name";
-
-/** Failed → connecting → connected → disconnected; ties by name (zh) (R7.1). */
-export function sortWithinGroup(
-  items: readonly TunnelInfo[],
-  order: WithinGroupOrder = "state",
-): TunnelInfo[] {
-  return [...items].sort((a, b) => {
-    if (order === "state") {
-      const rank = stateRank(a.state) - stateRank(b.state);
-      if (rank !== 0) return rank;
-    }
-    return a.config.name.localeCompare(b.config.name, "zh");
-  });
+/**
+ * Ordering inside a group is by name only (zh), shared by both views: a
+ * state change never moves a tunnel within its group.
+ */
+export function sortWithinGroup(items: readonly TunnelInfo[]): TunnelInfo[] {
+  return [...items].sort((a, b) =>
+    a.config.name.localeCompare(b.config.name, "zh"),
+  );
 }
 
 /**
@@ -154,7 +132,6 @@ export function sortWithinGroup(
 export function buildGroups(
   tunnels: readonly TunnelInfo[],
   groupOrder: readonly string[],
-  order: WithinGroupOrder = "state",
 ): ProjectGroup[] {
   const map = new Map<string, TunnelInfo[]>();
   for (const t of tunnels) {
@@ -170,7 +147,7 @@ export function buildGroups(
     .map(([key, items]) => ({
       key,
       isUngrouped: key === UNGROUPED_KEY,
-      items: sortWithinGroup(items, order),
+      items: sortWithinGroup(items),
     }))
     .sort((a, b) => {
       if (a.isUngrouped) return 1;

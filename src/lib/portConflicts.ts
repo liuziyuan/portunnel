@@ -6,6 +6,12 @@ export interface PortConflict {
   others: { id: string; name: string }[];
   /** How many of the candidate's own rules use this port. */
   selfCount: number;
+  /**
+   * First port above `port` that no known tunnel listens on (0 when the
+   * range is exhausted, which is practically unreachable). Only avoids
+   * ports used by tunnels in this app, not system-wide listeners.
+   */
+  suggestion: number;
 }
 
 /**
@@ -38,13 +44,35 @@ export function findPortConflicts(
   }
 
   const conflicts: PortConflict[] = [];
+
+  // Ports to avoid when suggesting an alternative: everything the other
+  // tunnels listen on locally, plus the candidate's own rules (so the
+  // suggestion cannot collide with a sibling rule of the same tunnel).
+  const occupied = new Set<number>();
+  for (const t of tunnels) {
+    if (t.config.id === candidate.id) continue;
+    for (const f of t.config.forwards) {
+      if (listensLocally(f)) occupied.add(f.local_port);
+    }
+  }
+  for (const f of candidate.forwards) {
+    if (listensLocally(f)) occupied.add(f.local_port);
+  }
+
+  const nextFreePort = (from: number): number => {
+    for (let p = from + 1; p <= 65535; p += 1) {
+      if (!occupied.has(p)) return p;
+    }
+    return 0;
+  };
+
   for (const [port, selfCount] of ownCounts) {
     const others = tunnels
       .filter((t) => t.config.id !== candidate.id)
       .filter((t) => t.config.forwards.some((f) => listensLocally(f) && f.local_port === port))
       .map((t) => ({ id: t.config.id, name: t.config.name }));
     if (selfCount > 1 || others.length > 0) {
-      conflicts.push({ port, others, selfCount });
+      conflicts.push({ port, others, selfCount, suggestion: nextFreePort(port) });
     }
   }
 
