@@ -7,6 +7,7 @@ mod probe;
 pub(crate) mod socks;
 mod store;
 mod transfer;
+mod tray_status;
 mod tunnel;
 
 use commands::AppManager;
@@ -106,6 +107,9 @@ pub fn run() {
         }
     }
     let manager = TunnelManager::new(tunnels, hosts);
+    // The tray mirror reads the live state without the async manager lock, so
+    // it keeps its own handle to the same map.
+    let tray_state_map = manager.state_map.clone();
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -113,7 +117,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(TokioMutex::new(manager) as AppManager)
-        .manage(lightweight::LightweightMenuItem::default());
+        .manage(lightweight::LightweightMenuItem::default())
+        .manage(tray_status::TrayStatus::new(tray_state_map));
 
     // On macOS the default menu's predefined Quit is `terminate:`, which
     // bypasses every Tauri exit hook (including CloseRequested). Replace it
@@ -175,6 +180,7 @@ pub fn run() {
             commands::get_collapsed_groups,
             commands::set_collapsed_groups,
             commands::rebuild_tray,
+            commands::set_tray_tooltip,
             commands::set_window_title,
             commands::set_lightweight_mode,
             commands::minimize_to_tray,
@@ -371,9 +377,10 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     };
     let menu = build_tray_menu(app.handle(), &labels)?;
 
-    let icon = app
-        .default_window_icon()
-        .cloned()
+    // The plain logo at native tray resolution (tray_status.rs); falls back to
+    // the bundled window icon if composing failed.
+    let icon = tray_status::idle_icon()
+        .or_else(|| app.default_window_icon().cloned())
         .ok_or(tauri::Error::InvalidWindowHandle)?;
 
     TrayIconBuilder::with_id("main")

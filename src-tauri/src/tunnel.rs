@@ -104,6 +104,9 @@ pub(crate) fn emit_state(app: &tauri::AppHandle, id: &str, state: &TunnelState) 
         "tunnel://state-changed",
         serde_json::json!({ "id": id, "state": state }),
     );
+    // The tray icon mirrors tunnel health from this single broadcast exit, so
+    // every path that changes a state updates it without extra plumbing.
+    crate::tray_status::refresh(app);
 }
 
 /// Emit a transient banner notice to the UI (success / warn / error). The

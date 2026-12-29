@@ -599,12 +599,16 @@ pub async fn update_tunnel(
 pub async fn delete_tunnel(
     id: String,
     mgr: State<'_, AppManager>,
+    app: tauri::AppHandle,
 ) -> Result<(), Msg> {
     let mut m = mgr.lock().await;
     m.stop_tunnel(&id);
     if !m.remove_config(&id) {
         return Err(Msg::TunnelNotFound);
     }
+    // Removing the config also drops the tunnel's live state. No task is left
+    // to broadcast that, so the tray mirror has to be told directly.
+    crate::tray_status::refresh(&app);
     store::save_tunnels(m.configs()).map_err(command_failed)
 }
 
@@ -669,8 +673,21 @@ pub async fn connect_tunnel(
 pub async fn disconnect_tunnel(
     id: String,
     mgr: State<'_, AppManager>,
+    app: tauri::AppHandle,
 ) -> Result<(), Msg> {
-    mgr.lock().await.stop_tunnel(&id);
+    let mut m = mgr.lock().await;
+    m.stop_tunnel(&id);
+    // A Failed tunnel's task has already exited, so there is no Stop to
+    // deliver to. "Disconnect" still has to mean "no longer trying": a bulk
+    // "disconnect all" would otherwise leave the red light (and the tray
+    // badge) on, with no way to clear it but reconnecting or deleting.
+    if !m.is_running(&id) {
+        if let TunnelState::Failed(_) = m.current_state(&id) {
+            tunnel::update_state(&m.state_map, &id, TunnelState::Disconnected);
+            drop(m);
+            tunnel::emit_state(&app, &id, &TunnelState::Disconnected);
+        }
+    }
     Ok(())
 }
 
@@ -1000,6 +1017,16 @@ pub async fn rebuild_tray(labels: TrayLabels, app: tauri::AppHandle) -> Result<(
         }
     })?;
     Ok(())
+}
+
+/// Replace only the tray tooltip. The frontend owns the text (language and
+/// tunnel-health counts); `rebuild_tray` stays the entry point for the menu.
+#[tauri::command]
+pub async fn set_tray_tooltip(text: String, app: tauri::AppHandle) -> Result<(), Msg> {
+    let tray = app.tray_by_id("main").ok_or(Msg::TrayMissing)?;
+    tray.set_tooltip(Some(text.as_str())).map_err(|e| Msg::TrayUpdateFailed {
+        detail: e.to_string(),
+    })
 }
 
 /// Clear the main window title; the in-app header carries the brand. The

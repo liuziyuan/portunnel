@@ -16,6 +16,7 @@ import type {
   JumpTestMode,
   JumpTestOutcome,
   LocalizedMessage,
+  TrayHealth,
   TunnelConfig,
   TunnelInfo,
   TunnelJumpLink,
@@ -318,6 +319,20 @@ export const onNotice = (
   cb: (payload: NoticePayload) => void
 ): Promise<UnlistenFn> =>
   listen<NoticePayload>("tunnel://notice", (e) => cb(e.payload));
+
+// ─── Tray health ─────────────────────────────────────────────────────────────
+// The backend switches the tray icon by itself (it must also work while the
+// window is hidden); only the tooltip text is the frontend's to supply.
+
+/** Counts behind the current tray icon, sent whenever they change. */
+export const onTrayHealthChanged = (
+  cb: (health: TrayHealth) => void
+): Promise<UnlistenFn> =>
+  listen<TrayHealth>("tunnel://health-changed", (e) => cb(e.payload));
+
+/** Replace the tray tooltip only; the menu is left alone. */
+export const setTrayTooltip = (text: string): Promise<void> =>
+  invoke("set_tray_tooltip", { text });
 
 // ─── Updater / Process ───────────────────────────────────────────────────────
 

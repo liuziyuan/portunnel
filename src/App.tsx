@@ -6,7 +6,7 @@ import {
   exportTunnels, importTunnels, pickExportPath, pickImportPath,
   getGroupOrder, setGroupOrder as setGroupOrderAPI,
   getCollapsedGroups, setCollapsedGroups as setCollapsedGroupsAPI,
-  getStartupWarning, listJumpHosts,
+  getStartupWarning, listJumpHosts, onTrayHealthChanged, setTrayTooltip,
   startJumpTest, cancelJumpTest, onJumpTestResult, clearJumpPassword,
   enterLightweightMode, leaveLightweightMode, minimizeToTray, quitApp,
 } from "./api";
@@ -25,6 +25,9 @@ import i18n, {
   type LangChoice,
 } from "./i18n";
 import { testAdviceKey } from "./lib/authorizedKeys";
+import {
+  buildTrayTooltip, currentTrayHealth, setTrayHealth, tallyTunnels,
+} from "./lib/trayHealth";
 import { useUpdater } from "./updater";
 import {
   formatShortcut, matchShortcut, shortcutsFor,
@@ -183,9 +186,21 @@ export default function App() {
   // failed), and never on reconnect churn.
   const prevStateRef = useRef<Map<string, string>>(new Map());
 
+  // The backend switches the tray icon by itself; the tooltip text is ours,
+  // so every time the counts move the tooltip is re-worded in one place.
+  const syncTrayTooltip = useCallback(() =>
+    setTrayTooltip(buildTrayTooltip(i18n.t, currentTrayHealth())).catch((e) =>
+      notify("warn", renderMsg(toMessage(e)))
+    ), [notify]);
+
   const reload = useCallback(async () => {
     try {
-      setTunnels(await listTunnels());
+      const list = await listTunnels();
+      setTunnels(list);
+      // Startup value for the tooltip: the webview may mount after the first
+      // health broadcasts. Same rule as the backend, see lib/trayHealth.ts.
+      setTrayHealth(tallyTunnels(list));
+      syncTrayTooltip();
     } catch (e) {
       notify("error", i18n.t("banner.loadTunnelsFailed", { detail: renderMsg(toMessage(e)) }));
     }
@@ -204,7 +219,7 @@ export default function App() {
     } catch (e) {
       notify("error", i18n.t("banner.loadJumpHostsFailed", { detail: renderMsg(toMessage(e)) }));
     }
-  }, [notify]);
+  }, [notify, syncTrayTooltip]);
 
   useEffect(() => {
     reload();
@@ -216,10 +231,12 @@ export default function App() {
 
     // Re-apply the persisted language choice once at mount: idempotent for
     // i18next, but it also rebuilds the tray menu and window title from the
-    // backend's zh fallback into the user's actual language (A2/R4).
-    applyLanguage(savedLanguageChoice()).catch((e) =>
-      notify("warn", renderMsg(toMessage(e)))
-    );
+    // backend's zh fallback into the user's actual language (A2/R4). The
+    // follow-up re-words the tooltip in case the startup counts arrived while
+    // the rebuild was in flight (rebuild_tray carries the tooltip too).
+    applyLanguage(savedLanguageChoice())
+      .then(syncTrayTooltip)
+      .catch((e) => notify("warn", renderMsg(toMessage(e))));
 
     const unState = onStateChanged(({ id, state }) => {
       setTunnels((prev) => prev.map((t) => t.config.id === id ? { ...t, state } : t));
@@ -245,6 +262,12 @@ export default function App() {
 
     const unNotice = onNotice(({ level, message }) => {
       notify(level, renderMsg(message));
+    });
+
+    // Counts behind the tray icon; the icon itself is switched on the backend.
+    const unTray = onTrayHealthChanged((health) => {
+      setTrayHealth(health);
+      syncTrayTooltip();
     });
 
     // Jump-test results (B3): four-state writes plus banners. verified →
@@ -291,9 +314,10 @@ export default function App() {
       unState.then((fn) => fn());
       unPw.then((fn) => fn());
       unNotice.then((fn) => fn());
+      unTray.then((fn) => fn());
       unJump.then((fn) => fn());
     };
-  }, [reload, notify]);
+  }, [reload, notify, syncTrayTooltip]);
 
   const wrap = (fn: () => Promise<void>) => () =>
     fn().catch((e) => notify("error", renderMsg(toMessage(e))));
