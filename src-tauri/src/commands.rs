@@ -1128,9 +1128,9 @@ pub async fn delete_saved_password(
 /// Labels for the tray menu and tooltip, supplied by the frontend in the
 /// user's language (D3: the backend never knows about languages). Menu item
 /// ids stay fixed regardless of language — the event dispatch matches on ids:
-/// "show" / "failed" / "connect_all" / "disconnect_all" / "autostart" /
-/// "lightweight" / "update" / "quit". `failed` and `update` are present only
-/// when the corresponding conditional item should appear.
+/// "show" / "failed" / "connect_all" / "disconnect_all" / "lightweight" /
+/// "update" / "quit". `failed` and `update` are present only when the
+/// corresponding conditional item should appear.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrayLabels {
@@ -1138,11 +1138,26 @@ pub struct TrayLabels {
     pub failed: Option<String>,
     pub connect_all: String,
     pub disconnect_all: String,
-    pub autostart: String,
     pub lightweight: String,
     pub update: Option<String>,
     pub quit: String,
     pub tooltip: String,
+}
+
+/// Current launch-at-login state for the settings page.
+#[tauri::command]
+pub fn get_autostart_state(app: tauri::AppHandle) -> crate::startup::AutostartState {
+    crate::startup::state(&app)
+}
+
+/// Enable or disable launch at login from the settings page; returns the new
+/// state on success, or a structured failure for a persistent banner.
+#[tauri::command]
+pub fn set_autostart_enabled(
+    enabled: bool,
+    app: tauri::AppHandle,
+) -> Result<crate::startup::AutostartState, Msg> {
+    crate::startup::set_enabled(&app, enabled)
 }
 
 /// Replace the tray menu and tooltip in place (same tray icon, same event

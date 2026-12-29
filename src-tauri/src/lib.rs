@@ -252,6 +252,8 @@ pub fn run() {
             commands::set_collapsed_groups,
             commands::rebuild_tray,
             commands::set_tray_tooltip,
+            commands::get_autostart_state,
+            commands::set_autostart_enabled,
             commands::set_window_title,
             commands::set_lightweight_mode,
             commands::minimize_to_tray,
@@ -402,12 +404,12 @@ fn build_app_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<Wry>> {
 }
 
 /// Build the tray menu from the given labels. Menu item ids are stable
-/// ("show"/"failed"/"connect_all"/"disconnect_all"/"autostart"/"lightweight"/
-/// "update"/"quit") regardless of language — `on_menu_event` dispatches on
-/// ids, so language switches never touch event handling. "failed" and "update"
-/// appear only when their label is present; "autostart" is compiled only into
-/// release builds. Used both for the startup fallback (hardcoded zh, replaced
-/// by the frontend's sync moments after mount) and by rebuild_tray.
+/// ("show"/"failed"/"connect_all"/"disconnect_all"/"lightweight"/"update"/
+/// "quit") regardless of language — `on_menu_event` dispatches on ids, so
+/// language switches never touch event handling. "failed" and "update" appear
+/// only when their label is present. Used both for the startup fallback
+/// (hardcoded zh, replaced by the frontend's sync moments after mount) and by
+/// rebuild_tray.
 pub(crate) fn build_tray_menu(
     app: &tauri::AppHandle,
     l: &TrayLabels,
@@ -428,18 +430,6 @@ pub(crate) fn build_tray_menu(
         tray_status::any_active(app),
         None::<&str>,
     )?;
-    // Release only: a checkmark says the OS registration exists; disabled when
-    // the autostart API could not be queried at startup.
-    #[cfg(not(debug_assertions))]
-    let autostart_item = Some(MenuItem::with_id(
-        app,
-        "autostart",
-        startup::menu_label(&l.autostart),
-        startup::is_available(),
-        None::<&str>,
-    )?);
-    #[cfg(debug_assertions)]
-    let autostart_item: Option<MenuItem<Wry>> = None;
     // Disabled while lightweight mode is on: a state indicator only, so
     // leaving lightweight mode goes through "show main window". The initial
     // value must reflect the current state because `rebuild_tray` (language
@@ -463,15 +453,13 @@ pub(crate) fn build_tray_menu(
     // the managed slots with the new ones.
     {
         let state = app.state::<tray_menu::TrayMenuItems>();
-        let slots: [&std::sync::Mutex<Option<MenuItem<Wry>>>; 3] = [
+        let slots: [&std::sync::Mutex<Option<MenuItem<Wry>>>; 2] = [
             &state.lightweight,
             &state.disconnect_all,
-            &state.autostart,
         ];
-        let values: [Option<MenuItem<Wry>>; 3] = [
+        let values: [Option<MenuItem<Wry>>; 2] = [
             Some(lightweight_item.clone()),
             Some(disconnect_all_item.clone()),
-            autostart_item.clone(),
         ];
         for (slot, value) in slots.into_iter().zip(values) {
             if let Ok(mut guard) = slot.lock() {
@@ -480,17 +468,14 @@ pub(crate) fn build_tray_menu(
         }
     }
 
-    // Order: show, failed, connect all, disconnect all, autostart, lightweight,
-    // update, separator, quit. Conditional items appear only when present.
+    // Order: show, failed, connect all, disconnect all, lightweight, update,
+    // separator, quit. Conditional items appear only when present.
     let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&show_item];
     if let Some(item) = &failed_item {
         items.push(item);
     }
     items.push(&connect_all_item);
     items.push(&disconnect_all_item);
-    if let Some(item) = &autostart_item {
-        items.push(item);
-    }
     items.push(&lightweight_item);
     if let Some(item) = &update_item {
         items.push(item);
@@ -509,7 +494,6 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         failed: None,
         connect_all: "全部连接".into(),
         disconnect_all: "全部断开".into(),
-        autostart: "登录时启动".into(),
         lightweight: "轻量模式".into(),
         update: None,
         quit: "退出".into(),
@@ -556,14 +540,6 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             // is visible on every page); it never starts a download/install.
             "update" => {
                 lightweight::apply_and_notify(app, false);
-            }
-            // Toggle the OS autostart registration; failures surface as a
-            // persistent error banner and leave the checkmark unchanged.
-            "autostart" => {
-                if let Err(msg) = startup::toggle(app) {
-                    tracing::error!("autostart toggle failed: {:?}", msg);
-                    tunnel::emit_notice(app, "autostart", "error", &msg);
-                }
             }
             // Tray quick actions: bulk connect / disconnect without waking the
             // window. The manager lock is async, so the work runs on a spawned

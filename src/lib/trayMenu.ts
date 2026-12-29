@@ -6,8 +6,8 @@ import { buildTrayTooltip, currentTrayHealth } from "./trayHealth";
 /**
  * Tray menu description: the frontend owns all visible words (language,
  * counts, version), the backend owns the fixed structure and the in-place
- * enabled/checkmark state of the three backend-synced items ("disconnect all",
- * "autostart", "lightweight").
+ * enabled/checkmark state of the two backend-synced items ("disconnect all",
+ * "lightweight").
  *
  * One sync entry builds the whole description from the current language,
  * tunnel health and update state, compares it with what was last sent, and
@@ -22,7 +22,6 @@ export interface TrayMenuLabels {
   failed?: string;
   connectAll: string;
   disconnectAll: string;
-  autostart: string;
   lightweight: string;
   /** Present only while a new version was found and not postponed. */
   update?: string;
@@ -48,7 +47,6 @@ export function buildTrayMenuDescription(
     ...(h.failed > 0 ? { failed: t("tray.failed", { count: h.failed }) } : {}),
     connectAll: t("tray.connectAll"),
     disconnectAll: t("tray.disconnectAll"),
-    autostart: t("tray.autostart"),
     lightweight: t("tray.lightweight"),
     ...(updateVersion
       ? { update: t("update.newVersion", { version: updateVersion }) }

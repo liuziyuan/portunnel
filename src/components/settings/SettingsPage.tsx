@@ -129,7 +129,7 @@ export default function SettingsPage({
               onChange={onLanguageChange}
             />
           )}
-          {section === "shortcuts" && <ShortcutsSection />}
+          {section === "shortcuts" && <ShortcutsSection notify={notify} />}
           {section === "update" && (
             <UpdateSection
               notify={notify}

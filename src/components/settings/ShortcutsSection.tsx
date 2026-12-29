@@ -1,5 +1,9 @@
-import { Fragment } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { getAutostartState, setAutostartEnabled } from "../../api";
+import type { Notify } from "../../App";
+import { renderMsg, toMessage } from "../../i18n";
+import type { AutostartState } from "../../types";
 import {
   formatShortcut,
   shortcutsFor,
@@ -18,9 +22,45 @@ const ROWS: Array<{ action: ShortcutDisplayAction; labelKey: string }> = [
   { action: "closeDialog", labelKey: "settings.shortcuts.closeDialog" },
 ];
 
-/** Keyboard shortcuts and the window-close behavior (lightweight mode). */
-export default function ShortcutsSection() {
+interface Props {
+  notify: Notify;
+}
+
+/**
+ * Keyboard shortcuts, window-close behavior (lightweight mode) and the
+ * launch-at-login switch. The OS registration is the source of truth, queried
+ * on mount; development builds report it as unavailable.
+ */
+export default function ShortcutsSection({ notify }: Props) {
   const { t } = useTranslation();
+  const [autostart, setAutostart] = useState<AutostartState | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    getAutostartState()
+      .then((state) => {
+        if (alive) setAutostart(state);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        notify("warn", renderMsg(toMessage(e)));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [notify]);
+
+  const changeAutostart = (enabled: boolean) => {
+    if (!autostart?.available || busy || autostart.enabled === enabled) return;
+    setBusy(true);
+    setAutostartEnabled(enabled)
+      .then((state) => setAutostart(state))
+      .catch((e) => notify("error", renderMsg(toMessage(e))))
+      .finally(() => setBusy(false));
+  };
+
+  const disabled = !autostart?.available || busy;
 
   return (
     <section>
@@ -43,6 +83,29 @@ export default function ShortcutsSection() {
         {t("settings.closeBehaviorNote", {
           quit: formatShortcut(shortcutsFor("quit")[0]),
         })}
+      </p>
+
+      <h2 className="settings-section__title settings-section__title--spaced">
+        {t("settings.autostartTitle")}
+      </h2>
+      <div className="settings-radio-list" role="radiogroup" aria-label={t("settings.autostartTitle")}>
+        {[true, false].map((value) => (
+          <label key={String(value)} className="settings-radio">
+            <input
+              type="radio"
+              name="autostart"
+              checked={autostart?.enabled === value}
+              disabled={disabled}
+              onChange={() => changeAutostart(value)}
+            />
+            <span>{t(value ? "settings.autostartOn" : "settings.autostartOff")}</span>
+          </label>
+        ))}
+      </div>
+      <p className="settings-section__hint">
+        {autostart && !autostart.available
+          ? t("settings.autostartUnavailable")
+          : t("settings.autostartHint")}
       </p>
     </section>
   );

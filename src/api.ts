@@ -10,6 +10,7 @@ import type {
   AuthorizedKeyReplaceResult,
   AuthorizedKeyUploadResult,
   AuthorizedKeysDeleteResult,
+  AutostartState,
   JumpHost,
   JumpHostInput,
   JumpHostSaveResult,
@@ -39,6 +40,14 @@ export const getDataDir = (): Promise<string> => invoke("get_data_dir");
 
 /** Log directory path (read-only). */
 export const getLogDir = (): Promise<string> => invoke("get_log_dir");
+
+/** Launch-at-login state for the settings page. */
+export const getAutostartState = (): Promise<AutostartState> =>
+  invoke("get_autostart_state");
+
+/** Enable or disable launch at login; resolves with the new state. */
+export const setAutostartEnabled = (enabled: boolean): Promise<AutostartState> =>
+  invoke("set_autostart_enabled", { enabled });
 
 /** Open the log directory in the system file manager (directory is created if missing). */
 export const openLogDir = (): Promise<void> => invoke("open_log_dir");

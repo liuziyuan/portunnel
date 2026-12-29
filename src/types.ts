@@ -294,6 +294,14 @@ export interface TrayHealth {
   connecting: number;
 }
 
+/** Launch-at-login state returned by the Rust `startup` commands. */
+export interface AutostartState {
+  /** False in development builds or when the OS registration cannot be queried. */
+  available: boolean;
+  /** Whether the OS registration currently exists. */
+  enabled: boolean;
+}
+
 // ─── Jump-host test & authorized-keys panel ─────────────────────────────────
 // Field-identical with the Rust structs in src-tauri/src/model.rs (C4).
 

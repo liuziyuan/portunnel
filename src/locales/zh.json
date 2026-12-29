@@ -409,8 +409,7 @@
     "connectAll": "全部连接",
     "disconnectAll": "全部断开",
     "failed": "{{count}} 条隧道失败",
-    "quitWithTunnels": "退出（将断开 {{count}} 条隧道）",
-    "autostart": "登录时启动"
+    "quitWithTunnels": "退出（将断开 {{count}} 条隧道）"
   },
   "settings": {
     "title": "设置",
@@ -437,6 +436,11 @@
       "closeDialog": "关闭当前弹窗（密码弹窗取消会断开连接）"
     },
     "closeBehaviorNote": "点击关闭按钮只会隐藏窗口并进入轻量模式（应用栏不再显示，仅保留托盘图标），隧道继续运行；退出请使用 {{quit}} 或托盘菜单。",
+    "autostartTitle": "登录时启动",
+    "autostartOn": "开启",
+    "autostartOff": "关闭",
+    "autostartHint": "登录系统后在后台静默启动，仅显示托盘图标，不自动连接隧道。",
+    "autostartUnavailable": "当前构建不支持登录时启动（仅正式构建可用）。",
     "themeTitle": "主题",
     "themeSystem": "跟随系统",
     "themeLight": "明亮",

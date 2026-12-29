@@ -409,8 +409,7 @@
     "connectAll": "Connect all",
     "disconnectAll": "Disconnect all",
     "failed": "{{count}} failed tunnels",
-    "quitWithTunnels": "Quit (disconnects {{count}} tunnels)",
-    "autostart": "Launch at login"
+    "quitWithTunnels": "Quit (disconnects {{count}} tunnels)"
   },
   "settings": {
     "title": "Settings",
@@ -437,6 +436,11 @@
       "closeDialog": "Close the current dialog (cancelling the password prompt disconnects)"
     },
     "closeBehaviorNote": "Closing the window just hides it and enters lightweight mode (no app-bar icon, tray only); tunnels keep running. To quit, use {{quit}} or the tray menu.",
+    "autostartTitle": "Launch at login",
+    "autostartOn": "On",
+    "autostartOff": "Off",
+    "autostartHint": "Start silently in the background after you log in (tray icon only); tunnels are not connected automatically.",
+    "autostartUnavailable": "Launch at login is unavailable in this build (release builds only).",
     "themeTitle": "Theme",
     "themeSystem": "Follow system",
     "themeLight": "Light",

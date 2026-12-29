@@ -17,17 +17,24 @@ use std::sync::OnceLock;
 use tauri::AppHandle;
 
 use crate::model::Msg;
-use crate::tray_menu::checkmark_label;
 
 /// Argument appended to the login item's command line so a silent login
 /// launch is distinguishable from a manual one.
 pub const AUTOSTART_FLAG: &str = "--autostart";
 
+/// State shown by the settings page: whether the feature works in this build
+/// and whether the OS registration currently exists.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct AutostartState {
+    pub available: bool,
+    pub enabled: bool,
+}
+
 static LOGIN_LAUNCH: OnceLock<bool> = OnceLock::new();
-/// Whether the autostart API could be queried at startup (release only).
+/// Whether the autostart API could be queried.
 #[cfg_attr(debug_assertions, allow(dead_code))]
 static AVAILABLE: AtomicBool = AtomicBool::new(false);
-/// Last known OS registration state (release only).
+/// Last known OS registration state.
 #[cfg_attr(debug_assertions, allow(dead_code))]
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
@@ -50,26 +57,10 @@ pub fn is_login_launch() -> bool {
     LOGIN_LAUNCH.get().copied().unwrap_or(false)
 }
 
-#[cfg_attr(debug_assertions, allow(dead_code))]
-pub fn is_available() -> bool {
-    AVAILABLE.load(Ordering::SeqCst)
-}
-
-#[cfg_attr(debug_assertions, allow(dead_code))]
-pub fn is_enabled() -> bool {
-    ENABLED.load(Ordering::SeqCst)
-}
-
-/// Tray label with a leading checkmark while the OS registration exists.
-#[cfg_attr(debug_assertions, allow(dead_code))]
-pub fn menu_label(base: &str) -> String {
-    checkmark_label(base, is_enabled())
-}
-
 /// Query the OS registration once at startup. When already registered, write
 /// it again with the current executable path so moving the app heals itself.
-/// Any failure only logs and leaves the menu item disabled (release only; the
-/// dev build has no autostart plugin registered at all).
+/// Any failure only logs (release only; the dev build has no autostart plugin
+/// registered at all and reports unavailable).
 pub fn init(app: &AppHandle) {
     #[cfg(not(debug_assertions))]
     {
@@ -96,59 +87,59 @@ pub fn init(app: &AppHandle) {
     let _ = app;
 }
 
-/// Toggle the OS registration. The OS query is the source of truth; on
-/// success the cached state and the tray item are updated, on failure the
-/// checkmark stays put and the error is returned for a persistent banner.
-pub fn toggle(app: &AppHandle) -> Result<(), Msg> {
+/// Current autostart state for the settings page. Queries the OS live so a
+/// registration changed outside the app is reflected; a failed query degrades
+/// to `available: false` instead of failing the settings page.
+pub fn state(app: &AppHandle) -> AutostartState {
+    #[cfg(not(debug_assertions))]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        match app.autolaunch().is_enabled() {
+            Ok(enabled) => {
+                AVAILABLE.store(true, Ordering::SeqCst);
+                ENABLED.store(enabled, Ordering::SeqCst);
+            }
+            Err(e) => {
+                tracing::warn!("autostart: unavailable: {}", e);
+                AVAILABLE.store(false, Ordering::SeqCst);
+                ENABLED.store(false, Ordering::SeqCst);
+            }
+        }
+    }
+    #[cfg(debug_assertions)]
+    let _ = app;
+    let available = AVAILABLE.load(Ordering::SeqCst);
+    AutostartState {
+        available,
+        enabled: available && ENABLED.load(Ordering::SeqCst),
+    }
+}
+
+/// Enable or disable the OS registration. On success the cached state is
+/// updated and returned; on failure the state is untouched and a structured
+/// error is returned for a persistent banner.
+pub fn set_enabled(app: &AppHandle, enabled: bool) -> Result<AutostartState, Msg> {
     #[cfg(not(debug_assertions))]
     {
         use tauri_plugin_autostart::ManagerExt;
         let ext = app.autolaunch();
-        let currently = ext
-            .is_enabled()
-            .map_err(|e| Msg::AutostartFailed {
-                detail: e.to_string(),
-            })?;
-        let result = if currently { ext.disable() } else { ext.enable() };
+        let result = if enabled { ext.enable() } else { ext.disable() };
         result.map_err(|e| Msg::AutostartFailed {
             detail: e.to_string(),
         })?;
         AVAILABLE.store(true, Ordering::SeqCst);
-        ENABLED.store(!currently, Ordering::SeqCst);
-        sync_menu_item(app);
-        Ok(())
+        ENABLED.store(enabled, Ordering::SeqCst);
+        Ok(AutostartState {
+            available: true,
+            enabled,
+        })
     }
     #[cfg(debug_assertions)]
     {
-        let _ = app;
+        let _ = (app, enabled);
         Err(Msg::AutostartFailed {
             detail: "autostart is disabled in development builds".into(),
         })
-    }
-}
-
-/// Write the cached registration state back into the tray item. Clone the
-/// handle and release the lock before `set_text` / `set_enabled` (they
-/// dispatch to the main thread and wait; see `tray_menu.rs`).
-#[cfg_attr(debug_assertions, allow(dead_code))]
-pub fn sync_menu_item(app: &AppHandle) {
-    use tauri::Manager;
-    let item = {
-        let state = app.state::<crate::tray_menu::TrayMenuItems>();
-        let handle = match state.autostart.lock() {
-            Ok(slot) => slot.clone(),
-            Err(_) => None,
-        };
-        handle
-    };
-    if let Some(item) = item {
-        let current = item.text().unwrap_or_default();
-        if let Err(e) = item.set_text(checkmark_label(&current, is_enabled())) {
-            tracing::warn!("autostart: failed to sync tray item text: {}", e);
-        }
-        if let Err(e) = item.set_enabled(is_available()) {
-            tracing::warn!("autostart: failed to sync tray item state: {}", e);
-        }
     }
 }
 
