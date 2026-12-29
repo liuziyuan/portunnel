@@ -31,7 +31,9 @@ const FULLSCREEN_EXIT_DELAY_MS: u64 = 600;
 ///
 /// The checkmark is part of the item text instead of a native
 /// `CheckMenuItem` state: the native mark did not render reliably in the
-/// macOS status menu, while a text prefix always shows.
+/// macOS status menu, while a text prefix always shows. While lightweight
+/// mode is on, the item is also disabled — a state indicator only, so
+/// leaving lightweight mode goes through "show main window".
 #[derive(Default)]
 pub struct LightweightMenuItem(pub Mutex<Option<MenuItem<Wry>>>);
 
@@ -41,6 +43,7 @@ pub fn is_enabled() -> bool {
 
 /// Tray label with a leading checkmark while lightweight mode is on.
 /// Strips an existing prefix first so repeated syncs stay idempotent.
+/// (The item's enabled state is synced separately in `sync_menu_item`.)
 pub fn menu_label(base: &str) -> String {
     let base = base.strip_prefix("✓ ").unwrap_or(base);
     if is_enabled() {
@@ -248,10 +251,12 @@ pub fn toggle_window(app: &AppHandle) {
     }
 }
 
-/// Write the backend state back into the tray item text (leading checkmark).
-/// Clone the handle and release the lock *before* `set_text`: it dispatches to
-/// the main thread and waits, and the main thread may itself try to lock this
-/// state (deadlock).
+/// Write the backend state back into the tray item: leading-checkmark text,
+/// plus disabled while lightweight mode is on (state indicator only —
+/// leaving lightweight mode goes through "show main window").
+/// Clone the handle and release the lock *before* `set_text`/`set_enabled`:
+/// they dispatch to the main thread and wait, and the main thread may itself
+/// try to lock this state (deadlock).
 pub fn sync_menu_item(app: &AppHandle) {
     let item = {
         let state = app.state::<LightweightMenuItem>();
@@ -264,7 +269,10 @@ pub fn sync_menu_item(app: &AppHandle) {
     if let Some(item) = item {
         let current = item.text().unwrap_or_default();
         if let Err(e) = item.set_text(menu_label(&current)) {
-            tracing::warn!("lightweight mode: failed to sync tray item: {}", e);
+            tracing::warn!("lightweight mode: failed to sync tray item text: {}", e);
+        }
+        if let Err(e) = item.set_enabled(!is_enabled()) {
+            tracing::warn!("lightweight mode: failed to sync tray item state: {}", e);
         }
     }
 }

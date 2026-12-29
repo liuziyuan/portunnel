@@ -334,11 +334,16 @@ pub(crate) fn build_tray_menu(
     l: &TrayLabels,
 ) -> tauri::Result<Menu<Wry>> {
     let show_item = MenuItem::with_id(app, "show", &l.show, true, None::<&str>)?;
+    // Disabled while lightweight mode is on: a state indicator only, so
+    // leaving lightweight mode goes through "show main window". The initial
+    // value must reflect the current state because `rebuild_tray` (language
+    // switch) can rebuild the menu at any time; afterwards the runtime state
+    // is kept in sync by `lightweight::sync_menu_item`.
     let lightweight_item = MenuItem::with_id(
         app,
         "lightweight",
         lightweight::menu_label(&l.lightweight),
-        true,
+        !lightweight::is_enabled(),
         None::<&str>,
     )?;
     let sep = PredefinedMenuItem::separator(app)?;
