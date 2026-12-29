@@ -1,4 +1,5 @@
 mod commands;
+mod known_hosts;
 mod lightweight;
 mod manager;
 mod model;
@@ -116,6 +117,19 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        // Remember the main window's position, size and maximized state across
+        // restarts. Fullscreen and visibility are deliberately NOT persisted:
+        // fullscreen is owned by lightweight mode's own restore logic, and
+        // visibility is owned by lightweight mode / minimize-to-tray.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         .manage(TokioMutex::new(manager) as AppManager)
         .manage(lightweight::LightweightMenuItem::default())
         .manage(tray_status::TrayStatus::new(tray_state_map));
@@ -148,6 +162,8 @@ pub fn run() {
             commands::list_tunnels,
             commands::get_startup_warning,
             commands::get_data_dir,
+            commands::get_log_dir,
+            commands::open_log_dir,
             commands::list_jump_hosts,
             commands::add_jump_host,
             commands::update_jump_host,
@@ -169,6 +185,10 @@ pub fn run() {
             commands::disconnect_tunnel,
             commands::reconnect_tunnel,
             commands::submit_password,
+            commands::submit_passphrase,
+            commands::cancel_passphrase,
+            commands::submit_host_key,
+            commands::cancel_host_key,
             commands::list_public_keys,
             commands::list_private_keys,
             commands::identity_path_exists,
@@ -331,15 +351,20 @@ fn build_app_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<Wry>> {
 }
 
 /// Build the tray menu from the given labels. Menu item ids are stable
-/// ("show"/"lightweight"/"quit") regardless of language — `on_menu_event`
-/// dispatches on ids, so language switches never touch event handling.
-/// Used both for the startup fallback (hardcoded zh, replaced by the
-/// frontend's applyLanguage moments after mount) and by rebuild_tray.
+/// ("show"/"connect_all"/"disconnect_all"/"lightweight"/"quit") regardless of
+/// language — `on_menu_event` dispatches on ids, so language switches never
+/// touch event handling. Used both for the startup fallback (hardcoded zh,
+/// replaced by the frontend's applyLanguage moments after mount) and by
+/// rebuild_tray.
 pub(crate) fn build_tray_menu(
     app: &tauri::AppHandle,
     l: &TrayLabels,
 ) -> tauri::Result<Menu<Wry>> {
     let show_item = MenuItem::with_id(app, "show", &l.show, true, None::<&str>)?;
+    let connect_all_item =
+        MenuItem::with_id(app, "connect_all", &l.connect_all, true, None::<&str>)?;
+    let disconnect_all_item =
+        MenuItem::with_id(app, "disconnect_all", &l.disconnect_all, true, None::<&str>)?;
     // Disabled while lightweight mode is on: a state indicator only, so
     // leaving lightweight mode goes through "show main window". The initial
     // value must reflect the current state because `rebuild_tray` (language
@@ -362,7 +387,17 @@ pub(crate) fn build_tray_menu(
         *slot = Some(lightweight_item.clone());
     }
 
-    Menu::with_items(app, &[&show_item, &lightweight_item, &sep, &quit_item])
+    Menu::with_items(
+        app,
+        &[
+            &show_item,
+            &connect_all_item,
+            &disconnect_all_item,
+            &lightweight_item,
+            &sep,
+            &quit_item,
+        ],
+    )
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -371,6 +406,8 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     // first 1-2 seconds (adjudication A2/G4, risk R4).
     let labels = TrayLabels {
         show: "显示主窗口".into(),
+        connect_all: "全部连接".into(),
+        disconnect_all: "全部断开".into(),
         lightweight: "轻量模式".into(),
         quit: "退出".into(),
         tooltip: "SSH 隧道管理器".into(),
@@ -404,6 +441,23 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => {
                 lightweight::apply_and_notify(app, false);
+            }
+            // Tray quick actions: bulk connect / disconnect without waking the
+            // window. The manager lock is async, so the work runs on a spawned
+            // task; both helpers reuse the per-tunnel code paths.
+            "connect_all" => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mgr = app.state::<AppManager>();
+                    commands::connect_all(mgr.inner(), &app).await;
+                });
+            }
+            "disconnect_all" => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mgr = app.state::<AppManager>();
+                    commands::disconnect_all(mgr.inner(), &app).await;
+                });
             }
             // Toggle against the backend flag (authoritative) and re-sync the
             // checkmark text afterwards.

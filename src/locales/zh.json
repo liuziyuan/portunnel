@@ -244,7 +244,12 @@
     "noPrivateKeySuffix": "（缺私钥，无法免密）",
     "noPubkeyFound": "本机 ~/.ssh 下未找到任何 *.pub，无法上传公钥。",
     "submitFailed": "提交密码失败：{{detail}}",
-    "submitting": "提交中…"
+    "submitting": "提交中…",
+    "passphraseTitle": "🔐 私钥口令",
+    "passphraseJumpTestTitle": "验证跳板机 {{alias}} · 私钥口令",
+    "passphrasePlaceholder": "输入私钥口令",
+    "savePassphrase": "记住口令（存入系统密钥链）",
+    "passphraseSubmitFailed": "提交口令失败：{{detail}}"
   },
   "banner": {
     "loadTunnelsFailed": "加载隧道列表失败：{{detail}}",
@@ -350,7 +355,8 @@
       "adviceTimeout": "请检查网络/VPN 后重试",
       "adviceUnreachable": "请核对地址与端口，确认服务器 SSH 服务在运行",
       "adviceAuth": "请核对用户名与密码/私钥；若密码已更改请重新输入",
-      "retestHint": "再次测试将更新该行状态"
+      "retestHint": "再次测试将更新该行状态",
+      "adviceHostKey": "该主机的主机密钥与已记录的不一致或已被吊销，连接已阻止；请确认服务器是否更换了密钥，或检查 ~/.ssh/known_hosts 中的 @revoked 记录"
     },
     "menu": {
       "copySsh": "复制 SSH 命令",
@@ -398,7 +404,9 @@
     "healthReconnecting": "{{count}} 条重连中",
     "healthAllConnected": "{{count}} 条已连接，运行正常",
     "healthSeparator": "、",
-    "tooltipSeparator": " · "
+    "tooltipSeparator": " · ",
+    "connectAll": "全部连接",
+    "disconnectAll": "全部断开"
   },
   "settings": {
     "title": "设置",
@@ -449,7 +457,10 @@
     "pubkeyTitle": "公钥上传",
     "pubkeyHint": "连接时可勾选「连接后上传公钥」，把本机公钥安装到跳板机或目标机，下次自动免密连接。",
     "installGuide": "安装放行指引",
-    "languageHint": "切换语言会立即生效，并同步更新托盘菜单与窗口标题。"
+    "languageHint": "切换语言会立即生效，并同步更新托盘菜单与窗口标题。",
+    "logsTitle": "日志",
+    "logsHint": "运行日志按天写入以下目录（保留最近 7 天），排查连接问题时可用。",
+    "openLogDir": "打开日志目录"
   },
   "status": {
     "summary": "{{projects}} 个项目 · {{tunnels}} 条隧道 · {{connected}} 条已连接",
@@ -591,6 +602,29 @@
     "trayUpdateFailed": "更新托盘失败：{{detail}}",
     "mainWindowMissing": "未找到主窗口",
     "lightweightFailed": "切换轻量模式失败：{{detail}}",
-    "setTitleFailed": "设置窗口标题失败：{{detail}}"
+    "setTitleFailed": "设置窗口标题失败：{{detail}}",
+    "configCorruptRecovered": "配置文件损坏，已从上一版备份恢复：{{path}}",
+    "configCorruptPreserved": "配置文件损坏且无法从备份恢复，损坏文件已保留为 {{preservedAs}}（原路径 {{path}}），应用以空配置启动",
+    "configEntriesSkipped": "有 {{count}} 条配置无法解析已跳过，原文件内容会在下次保存时保留在备份中",
+    "promptKeyPassphrase": "私钥 {{path}} 已设置口令，请输入口令",
+    "keyPassphraseRejected": "私钥 {{path}} 的口令不正确，已跳过该密钥",
+    "noPendingPassphrase": "没有等待输入的口令请求",
+    "hostKeyRecorded": "首次连接 {{host}}:{{port}}，已记录主机指纹（{{algorithm}} {{fingerprint}}）",
+    "hostKeyMismatch": "{{host}}:{{port}} 的主机密钥与已记录的不一致（服务器提供 {{algorithm}} {{actualFingerprint}}），连接已阻止",
+    "hostKeyRevoked": "{{host}}:{{port}} 的主机密钥已被吊销（服务器提供 {{algorithm}} {{fingerprint}}），连接已阻止",
+    "noPendingHostKey": "没有等待确认的主机密钥请求"
+  },
+  "hostKey": {
+    "title": "🔐 主机密钥变化",
+    "titleJumpTest": "验证跳板机 {{alias}} · 主机密钥变化",
+    "hostLabel": "主机：",
+    "algorithmLabel": "算法：",
+    "actualLabel": "服务器当前指纹：",
+    "recordedLabel": "已记录的指纹：",
+    "warning": "该主机提供的密钥与之前记录的不一致。可能是服务器重装或更换了密钥，也可能是有人在中间拦截连接。确认来源可靠后再选择信任。",
+    "reject": "拒绝",
+    "trust": "信任新密钥并继续",
+    "submitting": "提交中…",
+    "submitFailed": "提交失败：{{detail}}"
   }
 }

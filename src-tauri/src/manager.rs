@@ -6,11 +6,14 @@ use tauri::Manager;
 use tokio::sync::{mpsc, oneshot, Mutex as TokioMutex};
 
 use crate::model::{
-    jump_host_reference_count, ForwardSpec, JumpHost, Msg, PasswordResponse, TunnelConfig,
-    TunnelInfo, TunnelState,
+    jump_host_reference_count, ForwardSpec, JumpHost, Msg, PasswordResponse, PassphraseResponse,
+    TunnelConfig, TunnelInfo, TunnelState,
 };
 use crate::probe::{self, PortStatus};
-use crate::tunnel::{self, PasswordSenders, StateMap, TunnelControl};
+use crate::tunnel::{
+    self, HostKeyDecision, HostKeySenders, PassphraseSenders, PasswordSenders, StateMap,
+    TunnelControl,
+};
 
 struct TunnelHandle {
     control_tx: mpsc::Sender<TunnelControl>,
@@ -48,6 +51,10 @@ pub struct TunnelManager {
     pub state_map: StateMap,
     /// Pending password responses (tunnel tasks wait on these)
     pub password_senders: PasswordSenders,
+    /// Pending private-key passphrase responses (tunnel tasks wait on these)
+    pub passphrase_senders: PassphraseSenders,
+    /// Pending host-key mismatch confirmations (tunnel tasks wait on these)
+    pub host_key_senders: HostKeySenders,
     /// In-flight jump-host tests, keyed by jump host id (B6.1: at most one
     /// per host; a second registration is refused, not cancelled).
         jump_tests: HashMap<String, JumpTestEntry>,
@@ -65,6 +72,8 @@ impl TunnelManager {
             handles: HashMap::new(),
             state_map: Arc::new(StdRwLock::new(HashMap::new())),
             password_senders: Arc::new(StdMutex::new(HashMap::new())),
+            passphrase_senders: Arc::new(StdMutex::new(HashMap::new())),
+            host_key_senders: Arc::new(StdMutex::new(HashMap::new())),
             jump_tests: HashMap::new(),
             jump_test_seq: 0,
             panel_session: None,
@@ -340,6 +349,8 @@ impl TunnelManager {
         let (control_tx, control_rx) = mpsc::channel(8);
         let state_map = self.state_map.clone();
         let password_senders = self.password_senders.clone();
+        let passphrase_senders = self.passphrase_senders.clone();
+        let host_key_senders = self.host_key_senders.clone();
         let app = app.clone();
 
         tokio::spawn(tunnel::run_tunnel(
@@ -347,6 +358,8 @@ impl TunnelManager {
             control_rx,
             state_map,
             password_senders,
+            passphrase_senders,
+            host_key_senders,
             app,
         ));
 
@@ -417,6 +430,39 @@ impl TunnelManager {
         } else {
             false
         }
+    }
+
+    /// Deliver a private-key passphrase response to a waiting task.
+    pub fn submit_passphrase(&self, id: &str, passphrase: String, save: bool) -> bool {
+        let mut senders = self.passphrase_senders.lock().unwrap();
+        if let Some(tx) = senders.remove(id) {
+            let _ = tx.send(PassphraseResponse { passphrase, save });
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Drop a pending passphrase wait: dropping the sender makes the waiting
+    /// task's receiver resolve immediately as cancelled.
+    pub fn cancel_passphrase(&self, id: &str) -> bool {
+        self.passphrase_senders.lock().unwrap().remove(id).is_some()
+    }
+
+    /// Deliver the user's answer to a host-key mismatch prompt.
+    pub fn submit_host_key(&self, id: &str, trust: bool) -> bool {
+        let mut senders = self.host_key_senders.lock().unwrap();
+        if let Some(tx) = senders.remove(id) {
+            let _ = tx.send(HostKeyDecision { trust });
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Drop a pending host-key confirmation (reject / modal closed).
+    pub fn cancel_host_key(&self, id: &str) -> bool {
+        self.host_key_senders.lock().unwrap().remove(id).is_some()
     }
 
     pub fn is_running(&self, id: &str) -> bool {

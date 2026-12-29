@@ -244,7 +244,12 @@
     "noPrivateKeySuffix": " (private key missing, cannot go passwordless)",
     "noPubkeyFound": "No *.pub found under ~/.ssh; cannot upload a public key.",
     "submitFailed": "Failed to submit the password: {{detail}}",
-    "submitting": "Submitting…"
+    "submitting": "Submitting…",
+    "passphraseTitle": "🔐 Private key passphrase",
+    "passphraseJumpTestTitle": "Verify jump host {{alias}} · private key passphrase",
+    "passphrasePlaceholder": "Enter key passphrase",
+    "savePassphrase": "Remember passphrase (stored in the system keychain)",
+    "passphraseSubmitFailed": "Failed to submit the passphrase: {{detail}}"
   },
   "banner": {
     "loadTunnelsFailed": "Failed to load tunnels: {{detail}}",
@@ -350,7 +355,8 @@
       "adviceTimeout": "Check your network/VPN and retry",
       "adviceUnreachable": "Check the address and port, and confirm the SSH service is running",
       "adviceAuth": "Check the username and password/key; re-enter if the password changed",
-      "retestHint": "Running the test again updates the row status"
+      "retestHint": "Running the test again updates the row status",
+      "adviceHostKey": "The host key of this server does not match the recorded one or has been revoked; the connection was blocked — confirm whether the server was rekeyed, or check the @revoked entries in ~/.ssh/known_hosts"
     },
     "menu": {
       "copySsh": "Copy SSH command",
@@ -398,7 +404,9 @@
     "healthReconnecting": "{{count}} reconnecting",
     "healthAllConnected": "{{count}} connected, all healthy",
     "healthSeparator": ", ",
-    "tooltipSeparator": " · "
+    "tooltipSeparator": " · ",
+    "connectAll": "Connect all",
+    "disconnectAll": "Disconnect all"
   },
   "settings": {
     "title": "Settings",
@@ -449,7 +457,10 @@
     "pubkeyTitle": "Public key upload",
     "pubkeyHint": "After connecting you can check \"Upload public key after connect\" to install this machine's key on the jump or target host for passwordless logins.",
     "installGuide": "Install bypass guide",
-    "languageHint": "Language changes apply immediately and also update the tray menu and window title."
+    "languageHint": "Language changes apply immediately and also update the tray menu and window title.",
+    "logsTitle": "Logs",
+    "logsHint": "Daily log files (kept for the last 7 days) are written to the folder below — useful when troubleshooting connections.",
+    "openLogDir": "Open log folder"
   },
   "status": {
     "summary": "{{projects}} projects · {{tunnels}} tunnels · {{connected}} connected",
@@ -591,6 +602,29 @@
     "trayUpdateFailed": "Failed to update the tray: {{detail}}",
     "mainWindowMissing": "Main window not found",
     "lightweightFailed": "Failed to switch lightweight mode: {{detail}}",
-    "setTitleFailed": "Failed to set the window title: {{detail}}"
+    "setTitleFailed": "Failed to set the window title: {{detail}}",
+    "configCorruptRecovered": "A config file was corrupt and has been restored from the last backup: {{path}}",
+    "configCorruptPreserved": "A config file is corrupt and no valid backup exists. The corrupt file was kept as {{preservedAs}} (original path {{path}}); starting with an empty config",
+    "configEntriesSkipped": "{{count}} config entries could not be parsed and were skipped; the original file stays in the backup on the next save",
+    "promptKeyPassphrase": "Private key {{path}} is encrypted — enter its passphrase",
+    "keyPassphraseRejected": "Wrong passphrase for private key {{path}}; key skipped",
+    "noPendingPassphrase": "No pending passphrase request",
+    "hostKeyRecorded": "First connection to {{host}}:{{port}} — host key recorded ({{algorithm}} {{fingerprint}})",
+    "hostKeyMismatch": "The host key for {{host}}:{{port}} does not match the recorded one (server offered {{algorithm}} {{actualFingerprint}}); connection blocked",
+    "hostKeyRevoked": "The host key for {{host}}:{{port}} is revoked (server offered {{algorithm}} {{fingerprint}}); connection blocked",
+    "noPendingHostKey": "No pending host-key confirmation"
+  },
+  "hostKey": {
+    "title": "🔐 Host key changed",
+    "titleJumpTest": "Verify jump host {{alias}} · host key changed",
+    "hostLabel": "Host: ",
+    "algorithmLabel": "Algorithm: ",
+    "actualLabel": "Fingerprint offered by the server:",
+    "recordedLabel": "Previously recorded fingerprints:",
+    "warning": "The key offered by this host does not match the one recorded earlier. The server may have been reinstalled or rekeyed — or someone may be intercepting the connection. Only trust it if you can confirm the change.",
+    "reject": "Reject",
+    "trust": "Trust new key and continue",
+    "submitting": "Submitting…",
+    "submitFailed": "Failed to submit: {{detail}}"
   }
 }

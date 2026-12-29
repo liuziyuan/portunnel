@@ -30,12 +30,18 @@ export const listTunnels = (): Promise<TunnelInfo[]> => invoke("list_tunnels");
 export const parseCommand = (raw: string): Promise<TunnelConfig> =>
   invoke("parse_command", { raw });
 
-/** Structured startup-migration warning produced at backend init, if any. */
-export const getStartupWarning = (): Promise<LocalizedMessage | null> =>
+/** Structured startup warnings (migration + config corruption), if any. */
+export const getStartupWarning = (): Promise<LocalizedMessage[]> =>
   invoke("get_startup_warning");
 
 /** Authoritative data directory for the current platform (read-only). */
 export const getDataDir = (): Promise<string> => invoke("get_data_dir");
+
+/** Log directory path (read-only). */
+export const getLogDir = (): Promise<string> => invoke("get_log_dir");
+
+/** Open the log directory in the system file manager (directory is created if missing). */
+export const openLogDir = (): Promise<void> => invoke("open_log_dir");
 
 /** App version from tauri.conf.json, as shown in settings. */
 export const getAppVersion = (): Promise<string> => getVersion();
@@ -308,6 +314,67 @@ export const onPasswordRequired = (
   listen<PasswordRequiredPayload>("tunnel://password-required", (e) =>
     cb(e.payload)
   );
+
+export interface PassphraseRequiredPayload {
+  id: string;
+  /** Structured prompt message; rendered by the frontend in its language. */
+  prompt: LocalizedMessage;
+  /** Absolute path of the encrypted private key file. */
+  path: string;
+  /** Prompt origin: "tunnel" (also when absent), "jumpTest", or "replace". */
+  source?: "tunnel" | "jumpTest" | "replace";
+  /** Jump-host library id; present only when source === "jumpTest". */
+  hostId?: string;
+}
+
+export const onPassphraseRequired = (
+  cb: (payload: PassphraseRequiredPayload) => void
+): Promise<UnlistenFn> =>
+  listen<PassphraseRequiredPayload>("tunnel://passphrase-required", (e) =>
+    cb(e.payload)
+  );
+
+/** Answer a pending private-key passphrase prompt. */
+export const submitPassphrase = (
+  id: string,
+  passphrase: string,
+  save: boolean,
+): Promise<void> => invoke("submit_passphrase", { id, passphrase, save });
+
+/** Drop a pending passphrase wait (the modal's Cancel). */
+export const cancelPassphrase = (id: string): Promise<void> =>
+  invoke("cancel_passphrase", { id });
+
+export interface HostKeyRequiredPayload {
+  id: string;
+  /** Structured prompt (Msg::HostKeyMismatch) rendered in the user's language. */
+  prompt: LocalizedMessage;
+  host: string;
+  port: number;
+  algorithm: string;
+  /** Fingerprint the server presented now (SHA256:...). */
+  actualFingerprint: string;
+  /** Fingerprints recorded previously for this host:port. */
+  expectedFingerprints: string[];
+  /** Prompt origin: "tunnel" (also when absent), "jumpTest", or "replace". */
+  source?: "tunnel" | "jumpTest" | "replace";
+  hostId?: string;
+}
+
+export const onHostKeyRequired = (
+  cb: (payload: HostKeyRequiredPayload) => void
+): Promise<UnlistenFn> =>
+  listen<HostKeyRequiredPayload>("tunnel://host-key-required", (e) =>
+    cb(e.payload)
+  );
+
+/** Answer a host-key mismatch prompt: trust = record the new key and retry. */
+export const submitHostKey = (id: string, trust: boolean): Promise<void> =>
+  invoke("submit_host_key", { id, trust });
+
+/** Drop a pending host-key confirmation. */
+export const cancelHostKey = (id: string): Promise<void> =>
+  invoke("cancel_host_key", { id });
 
 export interface NoticePayload {
   id: string;

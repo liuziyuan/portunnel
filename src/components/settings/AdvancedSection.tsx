@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Notify } from "../../App";
+import { openLogDir } from "../../api";
+import { renderMsg, toMessage } from "../../i18n";
 import CopyField from "./CopyField";
 
 interface Props {
   notify: Notify;
   dataDir: string;
+  logDir: string;
   onResetDefaults: () => void;
 }
 
-/** Advanced section: data dir copy, reset defaults, public-key note (R8.7). */
+/** Advanced section: data dir copy, logs, reset defaults, public-key note (R8.7). */
 export default function AdvancedSection({
   notify,
   dataDir,
+  logDir,
   onResetDefaults,
 }: Props) {
   const { t } = useTranslation();
@@ -43,6 +47,23 @@ export default function AdvancedSection({
     <section>
       <h2 className="settings-section__title">{t("settings.dataDir")}</h2>
       <CopyField value={dataDir} notify={notify} />
+
+      <h2 className="settings-section__title settings-section__title--spaced">
+        {t("settings.logsTitle")}
+      </h2>
+      <p className="settings-section__hint">{t("settings.logsHint")}</p>
+      <CopyField value={logDir} notify={notify} />
+      <button
+        type="button"
+        className="btn btn--ghost btn--sm"
+        onClick={() => {
+          openLogDir().catch((e) =>
+            notify("error", renderMsg(toMessage(e))),
+          );
+        }}
+      >
+        {t("settings.openLogDir")}
+      </button>
 
       <h2 className="settings-section__title settings-section__title--spaced">
         {t("settings.reset")}

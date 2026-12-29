@@ -76,10 +76,10 @@ pub async fn parse_command(raw: String) -> Result<TunnelConfig, Msg> {
     parse_ssh_command(&raw, None)
 }
 
-/// Structured startup-migration warning, if any.
+/// Structured startup warnings (migration + config corruption), if any.
 #[tauri::command]
-pub async fn get_startup_warning() -> Option<Msg> {
-    store::startup_warning()
+pub async fn get_startup_warning() -> Vec<Msg> {
+    store::startup_warnings()
 }
 
 /// Read-only support command for the settings page (R8.7): the authoritative
@@ -87,6 +87,29 @@ pub async fn get_startup_warning() -> Option<Msg> {
 #[tauri::command]
 pub async fn get_data_dir() -> String {
     store::data_dir_display()
+}
+
+/// Read-only support command: absolute path of the log directory.
+#[tauri::command]
+pub async fn get_log_dir() -> String {
+    store::log_dir().display().to_string()
+}
+
+/// Ensure the log directory exists and open it in the system file manager.
+/// Uses the opener plugin from the Rust side so the webview needs no
+/// filesystem-opening capability.
+#[tauri::command]
+pub async fn open_log_dir(app: tauri::AppHandle) -> Result<(), Msg> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = store::log_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| Msg::CommandFailed {
+        detail: format!("{}: {e}", dir.display()),
+    })?;
+    app.opener()
+        .open_path(dir.display().to_string(), None::<&str>)
+        .map_err(|e| Msg::CommandFailed {
+            detail: e.to_string(),
+        })
 }
 
 // ─── Jump host library ────────────────────────────────────────────────────────
@@ -225,7 +248,7 @@ pub async fn start_jump_test(
     mgr: State<'_, AppManager>,
     app: tauri::AppHandle,
 ) -> Result<u64, Msg> {
-    let (host, cancel_rx, seq, password_senders) = {
+    let (host, cancel_rx, seq, password_senders, passphrase_senders, host_key_senders) = {
         let mut m = mgr.lock().await;
         let host = m
             .get_jump_host(&id)
@@ -236,7 +259,9 @@ pub async fn start_jump_test(
             .jump_test_seq_of(&id)
             .expect("register_jump_test just inserted the entry");
         let password_senders = m.password_senders.clone();
-        (host, cancel_rx, seq, password_senders)
+        let passphrase_senders = m.passphrase_senders.clone();
+        let host_key_senders = m.host_key_senders.clone();
+        (host, cancel_rx, seq, password_senders, passphrase_senders, host_key_senders)
     };
     tokio::spawn(tunnel::run_jump_test(
         host,
@@ -244,6 +269,8 @@ pub async fn start_jump_test(
         seq,
         cancel_rx,
         password_senders,
+        passphrase_senders,
+        host_key_senders,
         app.clone(),
     ));
     Ok(seq)
@@ -399,6 +426,7 @@ pub async fn replace_authorized_key(
     old_line: String,
     pub_path: String,
     mgr: State<'_, AppManager>,
+    app: tauri::AppHandle,
 ) -> Result<crate::model::AuthorizedKeyReplaceResult, Msg> {
     let session = panel_session(&id, &mgr).await?;
     let host = {
@@ -423,6 +451,15 @@ pub async fn replace_authorized_key(
         priv_path
             .exists()
             .then(|| priv_path.to_string_lossy().to_string())
+    };
+
+    let passphrase_senders = {
+        let m = mgr.lock().await;
+        m.passphrase_senders.clone()
+    };
+    let host_key_senders = {
+        let m = mgr.lock().await;
+        m.host_key_senders.clone()
     };
 
     let result = tunnel::replace_authorized_key_flow(
@@ -467,12 +504,39 @@ pub async fn replace_authorized_key(
         {
             let hop = hop.clone();
             let paired_private = paired_private.clone();
+            let host_id = id.clone();
+            let app = app.clone();
+            let passphrase_senders = passphrase_senders.clone();
+            let host_key_senders = host_key_senders.clone();
             move || {
                 let hop = hop.clone();
                 let paired_private = paired_private.clone();
+                let host_id = host_id.clone();
+                let app = app.clone();
+                let passphrase_senders = passphrase_senders.clone();
+                let host_key_senders = host_key_senders.clone();
                 async move {
                     match paired_private {
-                        Some(p) => tunnel::verify_private_key_login(&hop, &p).await,
+                        Some(p) => {
+                            let session_id = format!("jumptest:{host_id}");
+                            let key_pass_cache: tunnel::KeyPassCache = std::sync::Arc::new(
+                                std::sync::Mutex::new(std::collections::HashMap::new()),
+                            );
+                            tunnel::verify_private_key_login(
+                                &hop,
+                                &p,
+                                &session_id,
+                                &passphrase_senders,
+                                &host_key_senders,
+                                &key_pass_cache,
+                                &app,
+                                tunnel::PwCtx {
+                                    source: tunnel::PW_SOURCE_REPLACE,
+                                    host_id: Some(host_id.as_str()),
+                                },
+                            )
+                            .await
+                        }
                         // Unreachable through the flow (it short-circuits on
                         // a missing pair first); kept defensive.
                         None => Ok(false),
@@ -675,20 +739,51 @@ pub async fn disconnect_tunnel(
     mgr: State<'_, AppManager>,
     app: tauri::AppHandle,
 ) -> Result<(), Msg> {
+    disconnect_one(mgr.inner(), &id, &app).await;
+    Ok(())
+}
+
+/// Stop one tunnel and, when it is not running, clear a Failed state back to
+/// Disconnected. A Failed tunnel's task has already exited, so there is no
+/// Stop to deliver to; "Disconnect" still has to mean "no longer trying" — a
+/// bulk disconnect (or the tray's "disconnect all") would otherwise leave the
+/// red light and the tray badge on. Shared by the per-tunnel command and the
+/// tray actions.
+pub(crate) async fn disconnect_one(mgr: &AppManager, id: &str, app: &tauri::AppHandle) {
     let mut m = mgr.lock().await;
-    m.stop_tunnel(&id);
-    // A Failed tunnel's task has already exited, so there is no Stop to
-    // deliver to. "Disconnect" still has to mean "no longer trying": a bulk
-    // "disconnect all" would otherwise leave the red light (and the tray
-    // badge) on, with no way to clear it but reconnecting or deleting.
-    if !m.is_running(&id) {
-        if let TunnelState::Failed(_) = m.current_state(&id) {
-            tunnel::update_state(&m.state_map, &id, TunnelState::Disconnected);
+    m.stop_tunnel(id);
+    if !m.is_running(id) {
+        if let TunnelState::Failed(_) = m.current_state(id) {
+            tunnel::update_state(&m.state_map, id, TunnelState::Disconnected);
             drop(m);
-            tunnel::emit_state(&app, &id, &TunnelState::Disconnected);
+            tunnel::emit_state(app, id, &TunnelState::Disconnected);
         }
     }
-    Ok(())
+}
+
+/// Tray "disconnect all": stop every configured tunnel, including turning
+/// Failed (red) ones back to Disconnected. Runs silently — no window wakeup.
+pub(crate) async fn disconnect_all(mgr: &AppManager, app: &tauri::AppHandle) {
+    let ids: Vec<String> = {
+        let m = mgr.lock().await;
+        m.configs().iter().map(|c| c.id.clone()).collect()
+    };
+    for id in ids {
+        disconnect_one(mgr, &id, app).await;
+    }
+}
+
+/// Tray "connect all": start every tunnel that is not running (including
+/// Failed ones — the same effect as clicking Connect on each row). Running
+/// tunnels are left untouched.
+pub(crate) async fn connect_all(mgr: &AppManager, app: &tauri::AppHandle) {
+    let mut m = mgr.lock().await;
+    let ids: Vec<String> = m.configs().iter().map(|c| c.id.clone()).collect();
+    for id in ids {
+        if !m.is_running(&id) {
+            m.start_tunnel(&id, app);
+        }
+    }
 }
 
 #[tauri::command]
@@ -888,6 +983,50 @@ pub async fn submit_password(
     Ok(())
 }
 
+/// Answer a pending private-key passphrase prompt.
+#[tauri::command]
+pub async fn submit_passphrase(
+    id: String,
+    passphrase: String,
+    save: bool,
+    mgr: State<'_, AppManager>,
+) -> Result<(), Msg> {
+    let m = mgr.lock().await;
+    if !m.submit_passphrase(&id, passphrase, save) {
+        return Err(Msg::NoPendingPassphrase);
+    }
+    Ok(())
+}
+
+/// Drop a pending passphrase wait (the modal's Cancel). The waiting task's
+/// receiver resolves as cancelled immediately; tunnel / jump-test teardown
+/// itself still goes through disconnect_tunnel / cancel_jump_test.
+#[tauri::command]
+pub async fn cancel_passphrase(id: String, mgr: State<'_, AppManager>) -> Result<(), Msg> {
+    let m = mgr.lock().await;
+    m.cancel_passphrase(&id);
+    Ok(())
+}
+
+/// Answer a host-key mismatch prompt: trust = record the new key and let the
+/// waiting connect retry once; reject = abort the connection.
+#[tauri::command]
+pub async fn submit_host_key(id: String, trust: bool, mgr: State<'_, AppManager>) -> Result<(), Msg> {
+    let m = mgr.lock().await;
+    if !m.submit_host_key(&id, trust) {
+        return Err(Msg::NoPendingHostKey);
+    }
+    Ok(())
+}
+
+/// Drop a pending host-key confirmation (modal Cancel / Esc).
+#[tauri::command]
+pub async fn cancel_host_key(id: String, mgr: State<'_, AppManager>) -> Result<(), Msg> {
+    let m = mgr.lock().await;
+    m.cancel_host_key(&id);
+    Ok(())
+}
+
 /// List the local public keys under ~/.ssh so the user can pick which one to
 /// upload. Ordered ed25519 → ecdsa → rsa → others.
 #[tauri::command]
@@ -988,11 +1127,14 @@ pub async fn delete_saved_password(
 
 /// Labels for the tray menu and tooltip, supplied by the frontend in the
 /// user's language (D3: the backend never knows about languages). Menu item
-/// ids stay "show"/"lightweight"/"quit" — the event dispatch matches on ids.
+/// ids stay "show"/"connect_all"/"disconnect_all"/"lightweight"/"quit" — the
+/// event dispatch matches on ids.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrayLabels {
     pub show: String,
+    pub connect_all: String,
+    pub disconnect_all: String,
     pub lightweight: String,
     pub quit: String,
     pub tooltip: String,

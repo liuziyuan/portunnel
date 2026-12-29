@@ -6,6 +6,9 @@ interface Props {
   tunnelId: string;
   tunnelName: string;
   onReconnect: () => void;
+  /** Present only for Failed tunnels: the main button shows Connect there, so
+   * the menu is the single-tunnel way back to Disconnected. */
+  onDisconnect?: () => void;
   onEdit: () => void;
   /** Open the tunnel editor in duplicate mode (prefilled copy of this row). */
   onDuplicate: () => void;
@@ -25,6 +28,7 @@ export default function RowMenu({
   tunnelId,
   tunnelName,
   onReconnect,
+  onDisconnect,
   onEdit,
   onDuplicate,
   onDelete,
@@ -53,6 +57,19 @@ export default function RowMenu({
       >
         {t("card.reconnect")}
       </button>
+      {onDisconnect && (
+        <button
+          type="button"
+          role="menuitem"
+          className="row-menu__item"
+          onClick={() => {
+            onDisconnect();
+            onClose();
+          }}
+        >
+          {t("card.disconnect")}
+        </button>
+      )}
       <button
         type="button"
         role="menuitem"

@@ -20,7 +20,7 @@ fn base_dir() -> PathBuf {
     dirs::config_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")))
 }
 
-fn config_dir() -> PathBuf {
+pub(crate) fn config_dir() -> PathBuf {
     base_dir().join(APP_DIR_NAME)
 }
 
@@ -95,16 +95,194 @@ pub(crate) fn migrate_between(base: &Path, legacy_name: &str, new_name: &str) ->
     }
 }
 
-static STARTUP_WARNING: std::sync::OnceLock<Msg> = std::sync::OnceLock::new();
+static STARTUP_WARNINGS: std::sync::Mutex<Vec<Msg>> = std::sync::Mutex::new(Vec::new());
 
-/// Stash the migration warning for the frontend to pull on mount. First write
-/// wins; repeated sets are ignored.
+/// Stash a startup warning for the frontend to pull on mount. Warnings stack
+/// in order of arrival (migration first, then config-corruption notices) so a
+/// later one can never silently displace an earlier one.
 pub fn set_startup_warning(msg: Msg) {
-    let _ = STARTUP_WARNING.set(msg);
+    if let Ok(mut list) = STARTUP_WARNINGS.lock() {
+        list.push(msg);
+    }
 }
 
-pub fn startup_warning() -> Option<Msg> {
-    STARTUP_WARNING.get().cloned()
+pub fn startup_warnings() -> Vec<Msg> {
+    STARTUP_WARNINGS
+        .lock()
+        .map(|list| list.clone())
+        .unwrap_or_default()
+}
+
+// ─── Atomic config writes + corruption protection ─────────────────────────────
+
+/// Backup file for the last known-good copy of a config file (`<name>.bak`).
+pub(crate) fn backup_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
+    let mut bak = name;
+    bak.push(".bak");
+    path.with_file_name(bak)
+}
+
+/// Copy the existing file to `<name>.bak`, but only when it is valid JSON: a
+/// corrupt file must never overwrite the last known-good backup.
+fn backup_if_valid(path: &Path) {
+    let Ok(current) = std::fs::read_to_string(path) else {
+        return;
+    };
+    if serde_json::from_str::<serde_json::Value>(&current).is_err() {
+        return;
+    }
+    if let Err(e) = std::fs::copy(path, backup_path(path)) {
+        tracing::warn!("Failed to back up {}: {}", path.display(), e);
+    }
+}
+
+/// Write `data` atomically: temp file in the same directory, fsync, then
+/// rename over the target so a crash mid-write never leaves a truncated file.
+/// Before replacing, the previous valid copy is saved to `<name>.bak`.
+pub(crate) fn write_atomic(path: &Path, data: &str) -> Result<()> {
+    use std::io::Write;
+
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Invalid config path: {}", path.display()))?;
+    std::fs::create_dir_all(parent).context("Failed to create config directory")?;
+    backup_if_valid(path);
+
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| anyhow::anyhow!("Invalid config file name: {}", path.display()))?;
+    let tmp = parent.join(format!(".{file_name}.tmp-{}", uuid::Uuid::new_v4()));
+
+    let write_result = (|| -> Result<()> {
+        let mut file = std::fs::File::create(&tmp)
+            .with_context(|| format!("Failed to write {file_name}"))?;
+        file.write_all(data.as_bytes())
+            .with_context(|| format!("Failed to write {file_name}"))?;
+        file.sync_all()
+            .with_context(|| format!("Failed to write {file_name}"))?;
+        Ok(())
+    })();
+    if let Err(e) = write_result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(anyhow::anyhow!("Failed to write {file_name}: {e}"));
+    }
+    Ok(())
+}
+
+/// Move a corrupt config file aside so its raw bytes survive any later save.
+/// Returns the path the bytes now live at, or `None` when neither renaming
+/// nor copying was possible.
+pub(crate) fn preserve_corrupt_file(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name().and_then(|n| n.to_str())?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut dest = path.with_file_name(format!("{name}.corrupt-{ts}"));
+    let mut n = 1;
+    while dest.exists() {
+        dest = path.with_file_name(format!("{name}.corrupt-{ts}-{n}"));
+        n += 1;
+    }
+    if std::fs::rename(path, &dest).is_ok() {
+        return Some(dest);
+    }
+    if std::fs::copy(path, &dest).is_ok() {
+        let _ = std::fs::remove_file(path);
+        return Some(dest);
+    }
+    None
+}
+
+/// Shared loader for JSON-array config files (tunnels, jump hosts).
+///
+/// - Missing file -> empty list, no warnings.
+/// - Unparseable file -> raw bytes are preserved (`.corrupt-<ts>`), then the
+///   `.bak` copy is tried: a valid backup is restored (and written back to
+///   the main path) with a "recovered" warning; otherwise an "empty list +
+///   preserved" warning is produced.
+/// - Parseable file with bad entries -> valid entries kept and a skipped-count
+///   warning is produced (the original file survives in `.bak` on next save).
+fn load_json_array_with_recovery<T, F>(path: &Path, parse: F) -> (Vec<T>, Vec<Msg>)
+where
+    F: Fn(&str) -> std::result::Result<(Vec<T>, usize), String> + Copy,
+{
+    let path_str = path.display().to_string();
+    let data = match std::fs::read_to_string(path) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), Vec::new()),
+        Err(e) => {
+            // Unreadable (permissions, encoding, ...): do not rewrite the file;
+            // preserve a copy if possible, then try the backup like corruption.
+            tracing::warn!("Failed to read {}: {}", path_str, e);
+            let preserved = preserve_corrupt_file(path);
+            return recover_or_report(path, preserved, parse);
+        }
+    };
+
+    match parse(&data) {
+        Ok((items, skipped)) => {
+            let mut warnings = Vec::new();
+            if skipped > 0 {
+                warnings.push(Msg::ConfigEntriesSkipped {
+                    count: skipped as u32,
+                });
+            }
+            (items, warnings)
+        }
+        Err(detail) => {
+            tracing::warn!("Config file {} is corrupt: {}", path_str, detail);
+            let preserved = preserve_corrupt_file(path);
+            recover_or_report(path, preserved, parse)
+        }
+    }
+}
+
+fn recover_or_report<T, F>(
+    path: &Path,
+    preserved: Option<PathBuf>,
+    parse: F,
+) -> (Vec<T>, Vec<Msg>)
+where
+    F: Fn(&str) -> std::result::Result<(Vec<T>, usize), String>,
+{
+    let path_str = path.display().to_string();
+    let bak = backup_path(path);
+    let bak_data = std::fs::read_to_string(&bak).ok();
+    if let Some(bak_data) = bak_data {
+        if let Ok((items, _skipped)) = parse(&bak_data) {
+            // Restore the main file only when the corrupt original was moved
+            // away / copied aside; never overwrite un-preserved raw bytes.
+            if preserved.is_some() {
+                if let Err(e) = write_atomic(path, &bak_data) {
+                    tracing::warn!("Failed to restore {}: {}", path_str, e);
+                }
+            }
+            return (
+                items,
+                vec![Msg::ConfigCorruptRecovered { path: path_str }],
+            );
+        }
+    }
+    let preserved_as = preserved
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| path_str.clone());
+    (
+        Vec::new(),
+        vec![Msg::ConfigCorruptPreserved {
+            path: path_str,
+            preserved_as,
+        }],
+    )
 }
 
 fn tunnels_path() -> PathBuf {
@@ -136,11 +314,8 @@ pub fn save_collapsed_groups(groups: &[String]) -> Result<()> {
         .filter(|g| !g.is_empty() && seen.insert((*g).clone()))
         .cloned()
         .collect();
-    let dir = config_dir();
-    std::fs::create_dir_all(&dir)
-        .context("Failed to create config directory")?;
     let data = serde_json::to_string_pretty(&cleaned)?;
-    std::fs::write(collapsed_groups_path(), data)
+    write_atomic(&collapsed_groups_path(), &data)
         .context("Failed to write collapsed_groups.json")?;
     Ok(())
 }
@@ -164,26 +339,18 @@ pub fn save_group_order(order: &[String]) -> Result<()> {
         .map(|g| g.trim().to_string())
         .filter(|g| !g.is_empty() && seen.insert(g.clone()))
         .collect();
-    let dir = config_dir();
-    std::fs::create_dir_all(&dir)
-        .context("Failed to create config directory")?;
     let data = serde_json::to_string_pretty(&cleaned)?;
-    std::fs::write(group_order_path(), data).context("Failed to write group_order.json")?;
+    write_atomic(&group_order_path(), &data).context("Failed to write group_order.json")?;
     Ok(())
 }
 
 /// Parse the persisted tunnel list tolerantly: a single corrupt entry must not
 /// discard the rest of the file (a whole-list fallback would silently drop
-/// every tunnel and then persist that loss on the next save). A file that is
-/// not a JSON array at all still falls back to an empty list — same as before.
-fn parse_tunnels(data: &str) -> Vec<TunnelConfig> {
-    let values: Vec<serde_json::Value> = match serde_json::from_str(data) {
-        Ok(v) => v,
-        Err(e) => {
-            tracing::warn!("Failed to parse tunnels.json, starting with an empty list: {}", e);
-            return Vec::new();
-        }
-    };
+/// every tunnel and then persist that loss on the next save). Returns `Err`
+/// only when the file as a whole is not a JSON array (the loader treats that
+/// as corruption); bad entries are skipped and counted.
+fn parse_tunnels_file(data: &str) -> std::result::Result<(Vec<TunnelConfig>, usize), String> {
+    let values: Vec<serde_json::Value> = serde_json::from_str(data).map_err(|e| e.to_string())?;
     let total = values.len();
     let tunnels: Vec<TunnelConfig> = values
         .into_iter()
@@ -200,37 +367,39 @@ fn parse_tunnels(data: &str) -> Vec<TunnelConfig> {
             }
         })
         .collect();
-    if tunnels.len() != total {
+    let skipped = total.saturating_sub(tunnels.len());
+    if skipped > 0 {
         tracing::warn!(
             "Loaded {} of {} tunnel entries (corrupt entries skipped)",
             tunnels.len(),
             total
         );
     }
-    tunnels
+    Ok((tunnels, skipped))
+}
+
+/// Lenient view used by unit tests: invalid whole-file input yields an empty
+/// list instead of an error.
+#[cfg(test)]
+fn parse_tunnels(data: &str) -> Vec<TunnelConfig> {
+    parse_tunnels_file(data).map(|(v, _)| v).unwrap_or_default()
+}
+
+fn load_tunnels_in(dir: &Path) -> (Vec<TunnelConfig>, Vec<Msg>) {
+    load_json_array_with_recovery(&dir.join("tunnels.json"), parse_tunnels_file)
 }
 
 pub fn load_tunnels() -> Vec<TunnelConfig> {
-    let path = tunnels_path();
-    if !path.exists() {
-        return Vec::new();
+    let (tunnels, warnings) = load_tunnels_in(&config_dir());
+    for w in warnings {
+        set_startup_warning(w);
     }
-    match std::fs::read_to_string(&path) {
-        Ok(data) => parse_tunnels(&data),
-        Err(e) => {
-            tracing::warn!("Failed to read tunnels.json: {}", e);
-            Vec::new()
-        }
-    }
+    tunnels
 }
 
 pub fn save_tunnels(tunnels: &[TunnelConfig]) -> Result<()> {
-    let dir = config_dir();
-    std::fs::create_dir_all(&dir)
-        .context("Failed to create config directory")?;
-    let path = tunnels_path();
     let data = serde_json::to_string_pretty(tunnels)?;
-    std::fs::write(&path, data).context("Failed to write tunnels.json")?;
+    write_atomic(&tunnels_path(), &data).context("Failed to write tunnels.json")?;
     Ok(())
 }
 
@@ -247,15 +416,10 @@ fn trim_optional(value: Option<String>) -> Option<String> {
 /// Parse `jump_hosts.json` tolerantly: a single corrupt entry must not drop
 /// the rest. Structurally unusable entries (empty id/alias/user/host or port
 /// 0) are skipped; duplicate ids keep the first entry, because a tunnel link
-/// can only resolve to one entity.
-fn parse_jump_hosts(data: &str) -> Vec<JumpHost> {
-    let values: Vec<serde_json::Value> = match serde_json::from_str(data) {
-        Ok(v) => v,
-        Err(e) => {
-            tracing::warn!("Failed to parse jump_hosts.json, using an empty list: {}", e);
-            return Vec::new();
-        }
-    };
+/// can only resolve to one entity. `Err` only when the file as a whole is not
+/// a JSON array; bad entries are skipped and counted.
+fn parse_jump_hosts_file(data: &str) -> std::result::Result<(Vec<JumpHost>, usize), String> {
+    let values: Vec<serde_json::Value> = serde_json::from_str(data).map_err(|e| e.to_string())?;
     let total = values.len();
     let mut seen_ids = std::collections::HashSet::new();
     let mut hosts = Vec::new();
@@ -287,40 +451,44 @@ fn parse_jump_hosts(data: &str) -> Vec<JumpHost> {
         }
         hosts.push(host);
     }
-    if hosts.len() != total {
+    let skipped = total.saturating_sub(hosts.len());
+    if skipped > 0 {
         tracing::warn!(
             "Loaded {} of {} jump host entries (invalid entries skipped)",
             hosts.len(),
             total
         );
     }
-    hosts
+    Ok((hosts, skipped))
 }
 
+/// Lenient view used by unit tests: invalid whole-file input yields an empty
+/// list instead of an error.
+#[cfg(test)]
+fn parse_jump_hosts(data: &str) -> Vec<JumpHost> {
+    parse_jump_hosts_file(data).map(|(v, _)| v).unwrap_or_default()
+}
+
+fn load_jump_hosts_with_warnings(dir: &Path) -> (Vec<JumpHost>, Vec<Msg>) {
+    load_json_array_with_recovery(&dir.join("jump_hosts.json"), parse_jump_hosts_file)
+}
+
+#[cfg(test)]
 fn load_jump_hosts_in(dir: &Path) -> Vec<JumpHost> {
-    let path = dir.join("jump_hosts.json");
-    if !path.exists() {
-        return Vec::new();
-    }
-    match std::fs::read_to_string(&path) {
-        Ok(data) => parse_jump_hosts(&data),
-        Err(e) => {
-            tracing::warn!("Failed to read jump_hosts.json: {}", e);
-            Vec::new()
-        }
-    }
+    load_jump_hosts_with_warnings(dir).0
 }
 
 pub fn load_jump_hosts() -> Vec<JumpHost> {
-    load_jump_hosts_in(&config_dir())
+    let (hosts, warnings) = load_jump_hosts_with_warnings(&config_dir());
+    for w in warnings {
+        set_startup_warning(w);
+    }
+    hosts
 }
 
 pub fn save_jump_hosts(hosts: &[JumpHost]) -> Result<()> {
-    let dir = config_dir();
-    std::fs::create_dir_all(&dir)
-        .context("Failed to create config directory")?;
     let data = serde_json::to_string_pretty(hosts)?;
-    std::fs::write(jump_hosts_path(), data).context("Failed to write jump_hosts.json")?;
+    write_atomic(&jump_hosts_path(), &data).context("Failed to write jump_hosts.json")?;
     Ok(())
 }
 
@@ -343,10 +511,12 @@ pub(crate) fn save_pair_in(
     let original_a = std::fs::read(&path_a).ok();
     let original_b = std::fs::read(&path_b).ok();
 
-    std::fs::write(&path_a, data_a)
-        .with_context(|| format!("Failed to write {name_a}"))?;
+    write_atomic(&path_a, data_a).with_context(|| format!("Failed to write {name_a}"))?;
 
-    if let Err(write_err) = std::fs::write(&path_b, data_b) {
+    if let Err(write_err) = write_atomic(&path_b, data_b) {
+        // Rollback restores the exact original bytes; deliberately a plain
+        // write (not write_atomic) so the just-rolled-back A is not backed up
+        // over the last good `.bak`.
         let restore_a = match &original_a {
             Some(bytes) => std::fs::write(&path_a, bytes),
             None => match std::fs::remove_file(&path_a) {
@@ -438,6 +608,37 @@ pub fn set_target_user(host: &str, port: u16, user: &str) -> Result<()> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, &account)?;
     entry.set_password(user)?;
     Ok(())
+}
+
+/// Account key for a remembered private-key passphrase. Reserved prefix keeps
+/// it distinct from password entries and remembered target usernames.
+fn key_passphrase_account(private_key_path: &str) -> String {
+    format!("__keypass__@{private_key_path}")
+}
+
+/// The remembered passphrase for an encrypted private key file, if any.
+pub fn get_key_passphrase(private_key_path: &str) -> Option<String> {
+    let account = key_passphrase_account(private_key_path);
+    match keyring::Entry::new(KEYRING_SERVICE, &account) {
+        Ok(entry) => entry.get_password().ok(),
+        Err(_) => None,
+    }
+}
+
+pub fn set_key_passphrase(private_key_path: &str, passphrase: &str) -> Result<()> {
+    let account = key_passphrase_account(private_key_path);
+    let entry = keyring::Entry::new(KEYRING_SERVICE, &account)?;
+    entry.set_password(passphrase)?;
+    Ok(())
+}
+
+pub fn delete_key_passphrase(private_key_path: &str) -> Result<()> {
+    let account = key_passphrase_account(private_key_path);
+    let entry = keyring::Entry::new(KEYRING_SERVICE, &account)?;
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[cfg(test)]
@@ -780,5 +981,170 @@ mod tests {
             !dir.join("a.json").exists(),
             "first file did not exist before, so it must be removed again"
         );
+    }
+
+    // ─── Atomic writes + corruption protection ───────────────────────────────
+
+    #[test]
+    fn write_atomic_keeps_previous_version_in_bak() {
+        let dir = temp_base("atomic-bak");
+        let path = dir.join("tunnels.json");
+
+        write_atomic(&path, r#"[{"v":1}]"#).unwrap();
+        assert!(!backup_path(&path).exists(), "no backup before any overwrite");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"[{"v":1}]"#);
+
+        write_atomic(&path, r#"[{"v":2}]"#).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"[{"v":2}]"#);
+        assert_eq!(
+            std::fs::read_to_string(backup_path(&path)).unwrap(),
+            r#"[{"v":1}]"#,
+            "backup must hold the previous good version"
+        );
+
+        write_atomic(&path, r#"[{"v":3}]"#).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(backup_path(&path)).unwrap(),
+            r#"[{"v":2}]"#,
+            "only the latest previous version is kept"
+        );
+        // No temp files left behind.
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.contains(".tmp-"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp files leaked: {leftovers:?}");
+    }
+
+    #[test]
+    fn write_atomic_never_backs_up_a_corrupt_file() {
+        let dir = temp_base("atomic-corrupt");
+        let path = dir.join("tunnels.json");
+        write_atomic(&path, r#"[{"v":1}]"#).unwrap();
+        write_atomic(&path, r#"[{"v":2}]"#).unwrap();
+        assert_eq!(std::fs::read_to_string(backup_path(&path)).unwrap(), r#"[{"v":1}]"#);
+
+        // Simulate hand corruption of the main file, then a save.
+        std::fs::write(&path, "{not json").unwrap();
+        write_atomic(&path, r#"[{"v":4}]"#).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(backup_path(&path)).unwrap(),
+            r#"[{"v":1}]"#,
+            "corrupt main content must not replace the last good backup"
+        );
+    }
+
+    #[test]
+    fn load_recovers_from_backup_after_corruption() {
+        let dir = temp_base("recover");
+        let path = dir.join("tunnels.json");
+        write_atomic(&path, &json!([valid_tunnel("a")]).to_string()).unwrap();
+        write_atomic(&path, &json!([valid_tunnel("a"), valid_tunnel("b")]).to_string()).unwrap();
+        // Main file is truncated mid-write; backup holds the previous good copy.
+        std::fs::write(&path, r#"[{"id":"a""#).unwrap();
+
+        let (tunnels, warnings) = load_tunnels_in(&dir);
+        assert_eq!(tunnels.len(), 1, "restored from the single-tunnel backup");
+        assert_eq!(tunnels[0].id, "a");
+        assert!(matches!(&warnings[..], [Msg::ConfigCorruptRecovered { path: p }] if p.ends_with("tunnels.json")));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            json!([valid_tunnel("a")]).to_string(),
+            "recovered data is written back to the main path"
+        );
+        // The corrupt raw bytes survive in a .corrupt-* sibling.
+        let corrupt: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.to_string_lossy().contains(".corrupt-"))
+            .collect();
+        assert_eq!(corrupt.len(), 1);
+        assert_eq!(std::fs::read_to_string(&corrupt[0]).unwrap(), r#"[{"id":"a""#);
+    }
+
+    #[test]
+    fn load_preserves_corrupt_file_when_no_valid_backup() {
+        let dir = temp_base("preserve");
+        let path = dir.join("tunnels.json");
+        std::fs::write(&path, r#"[{"id":"a""#).unwrap();
+
+        let (tunnels, warnings) = load_tunnels_in(&dir);
+        assert!(tunnels.is_empty());
+        match &warnings[..] {
+            [Msg::ConfigCorruptPreserved { path: p, preserved_as }] => {
+                assert!(p.ends_with("tunnels.json"));
+                assert!(preserved_as.contains(".corrupt-"));
+                assert_eq!(
+                    std::fs::read_to_string(preserved_as).unwrap(),
+                    r#"[{"id":"a""#,
+                    "raw corrupt bytes preserved"
+                );
+            }
+            other => panic!("unexpected warnings: {other:?}"),
+        }
+        assert!(!path.exists(), "corrupt original moved aside");
+    }
+
+    #[test]
+    fn load_preserves_corrupt_file_when_backup_also_bad() {
+        let dir = temp_base("preserve-bad-bak");
+        let path = dir.join("tunnels.json");
+        std::fs::write(&path, "garbage").unwrap();
+        std::fs::write(backup_path(&path), "{also bad").unwrap();
+
+        let (tunnels, warnings) = load_tunnels_in(&dir);
+        assert!(tunnels.is_empty());
+        assert!(matches!(
+            &warnings[..],
+            [Msg::ConfigCorruptPreserved { .. }]
+        ));
+        assert_eq!(
+            std::fs::read_to_string(backup_path(&path)).unwrap(),
+            "{also bad",
+            "bad backup is left untouched"
+        );
+    }
+
+    #[test]
+    fn load_reports_skipped_entries() {
+        let dir = temp_base("skipped");
+        let data = json!([
+            valid_tunnel("a"),
+            {"id": "broken"},
+            valid_tunnel("b")
+        ]);
+        std::fs::write(dir.join("tunnels.json"), data.to_string()).unwrap();
+
+        let (tunnels, warnings) = load_tunnels_in(&dir);
+        assert_eq!(tunnels.len(), 2);
+        assert!(matches!(
+            &warnings[..],
+            [Msg::ConfigEntriesSkipped { count: 1 }]
+        ));
+    }
+
+    #[test]
+    fn load_jump_hosts_reports_skipped_entries() {
+        let dir = temp_base("jump-skipped");
+        let data = json!([valid_host("good"), {"id": "broken"}]);
+        std::fs::write(dir.join("jump_hosts.json"), data.to_string()).unwrap();
+
+        let (hosts, warnings) = load_jump_hosts_with_warnings(&dir);
+        assert_eq!(hosts.len(), 1);
+        assert!(matches!(
+            &warnings[..],
+            [Msg::ConfigEntriesSkipped { count: 1 }]
+        ));
+    }
+
+    #[test]
+    fn load_missing_file_is_silent() {
+        let dir = temp_base("missing-silent");
+        let (tunnels, warnings) = load_tunnels_in(&dir);
+        assert!(tunnels.is_empty());
+        assert!(warnings.is_empty());
     }
 }

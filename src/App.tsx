@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   listTunnels, connectTunnel, disconnectTunnel, reconnectTunnel,
-  deleteTunnel, deleteSavedPassword, onStateChanged, onPasswordRequired, onNotice,
+  deleteTunnel, deleteSavedPassword, onStateChanged, onPasswordRequired, onPassphraseRequired,
+  onHostKeyRequired, cancelPassphrase, cancelHostKey, onNotice,
   exportTunnels, importTunnels, pickExportPath, pickImportPath,
   getGroupOrder, setGroupOrder as setGroupOrderAPI,
   getCollapsedGroups, setCollapsedGroups as setCollapsedGroupsAPI,
@@ -10,7 +11,9 @@ import {
   startJumpTest, cancelJumpTest, onJumpTestResult, clearJumpPassword,
   enterLightweightMode, leaveLightweightMode, minimizeToTray, quitApp,
 } from "./api";
-import type { PasswordRequiredPayload, NoticePayload } from "./api";
+import type {
+  PasswordRequiredPayload, PassphraseRequiredPayload, HostKeyRequiredPayload, NoticePayload,
+} from "./api";
 import type {
   JumpHost,
   JumpTestMode,
@@ -51,6 +54,8 @@ import JumpHostEditor from "./components/JumpHostEditor";
 import DeleteJumpHostDialog from "./components/DeleteJumpHostDialog";
 import JumpKeysPanel from "./components/JumpKeysPanel";
 import PasswordModal from "./components/PasswordModal";
+import PassphraseModal from "./components/PassphraseModal";
+import HostKeyModal from "./components/HostKeyModal";
 import SettingsPage, {
   type SettingsSection,
 } from "./components/settings/SettingsPage";
@@ -75,6 +80,11 @@ import {
   type TunnelFilter,
 } from "./lib/filtering";
 import { countJumpHostUsage, jumpHostById } from "./lib/jumpHosts";
+import {
+  enqueuePrompt,
+  removeJumpTestPrompts,
+  removePromptById,
+} from "./lib/promptQueue";
 import { buildSshCommand } from "./lib/sshCommand";
 import { canExport } from "./lib/exportImport";
 
@@ -114,7 +124,16 @@ export default function App() {
   const [tunnels, setTunnels] = useState<TunnelInfo[]>([]);
   const [jumpHosts, setJumpHosts] = useState<JumpHost[]>([]);
   const [tunnelEditor, setTunnelEditor] = useState<TunnelEditorState | null>(null);
-  const [pendingPassword, setPendingPassword] = useState<PasswordRequiredPayload | null>(null);
+  // Backend prompts are queued instead of kept in single slots: parallel
+  // connects (e.g. tray "connect all") can raise several prompts at once, and
+  // overwriting one would lose its backend wait slot (up to 5 min). Only the
+  // queue head is shown; closing/cancelling it reveals the next.
+  const [passwordQueue, setPasswordQueue] = useState<PasswordRequiredPayload[]>([]);
+  const [passphraseQueue, setPassphraseQueue] = useState<PassphraseRequiredPayload[]>([]);
+  const [hostKeyQueue, setHostKeyQueue] = useState<HostKeyRequiredPayload[]>([]);
+  const pendingPassword = passwordQueue[0] ?? null;
+  const pendingPassphrase = passphraseQueue[0] ?? null;
+  const pendingHostKey = hostKeyQueue[0] ?? null;
   const [banners, setBanners] = useState<Banner[]>([]);
   const [groupOrder, setGroupOrder] = useState<string[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
@@ -224,8 +243,8 @@ export default function App() {
   useEffect(() => {
     reload();
     getStartupWarning()
-      .then((w) => {
-        if (w) notify("warn", renderMsg(w));
+      .then((ws) => {
+        for (const w of ws) notify("warn", renderMsg(w));
       })
       .catch(() => {});
 
@@ -251,10 +270,30 @@ export default function App() {
 
     const unPw = onPasswordRequired((payload) => {
       setOverlay(null);
-      setPendingPassword(payload);
+      setPasswordQueue((prev) => enqueuePrompt(prev, payload));
       // D5: a prompt that arrives while lightweight mode is on would sit in a
       // hidden window for up to 5 minutes. Bring the window back so the user
       // can answer it (idempotent with the backend's own ensure_visible pass).
+      leaveLightweightMode().catch((e) =>
+        notify("error", renderMsg(toMessage(e)))
+      );
+    });
+
+    const unPp = onPassphraseRequired((payload) => {
+      setOverlay(null);
+      setPassphraseQueue((prev) => enqueuePrompt(prev, payload));
+      // Same lightweight-mode rule as the password prompt: never leave a
+      // prompt waiting in a hidden window.
+      leaveLightweightMode().catch((e) =>
+        notify("error", renderMsg(toMessage(e)))
+      );
+    });
+
+    const unHk = onHostKeyRequired((payload) => {
+      setOverlay(null);
+      setHostKeyQueue((prev) => enqueuePrompt(prev, payload));
+      // Same lightweight-mode rule as the password prompt: never leave a
+      // confirmation waiting in a hidden window.
       leaveLightweightMode().catch((e) =>
         notify("error", renderMsg(toMessage(e)))
       );
@@ -313,6 +352,8 @@ export default function App() {
     return () => {
       unState.then((fn) => fn());
       unPw.then((fn) => fn());
+      unPp.then((fn) => fn());
+      unHk.then((fn) => fn());
       unNotice.then((fn) => fn());
       unTray.then((fn) => fn());
       unJump.then((fn) => fn());
@@ -559,7 +600,58 @@ export default function App() {
   const handlePasswordCancel = () => {
     if (!pendingPassword) return;
     const { id, source, hostId } = pendingPassword;
-    setPendingPassword(null);
+    setPasswordQueue((prev) => removePromptById(prev, id));
+    if (source === "jumpTest" && hostId) {
+      cancelJumpTest(hostId).catch((e) =>
+        notify("error", i18n.t("banner.cancelConnectFailed", { detail: renderMsg(toMessage(e)) }))
+      );
+    } else {
+      disconnectTunnel(id).catch((e) =>
+        notify("error", i18n.t("banner.cancelConnectFailed", { detail: renderMsg(toMessage(e)) }))
+      );
+    }
+  };
+
+  // User gave up on the private-key passphrase prompt: same routing and
+  // abort semantics as the password prompt (cancel = give up the connection
+  // attempt / the jump test, never a mere UI hide). `cancel_passphrase` drops
+  // the waiting slot immediately (also covers the key-replace verification,
+  // whose cancel has no tunnel/test to route through).
+  const handlePassphraseCancel = () => {
+    if (!pendingPassphrase) return;
+    const { id, source, hostId } = pendingPassphrase;
+    setPassphraseQueue((prev) => removePromptById(prev, id));
+    if (source === "replace") {
+      // Key-replace verification has no tunnel nor running test to abort:
+      // dropping the wait slot ends the verification as cancelled.
+      cancelPassphrase(id).catch((e) =>
+        notify("error", i18n.t("banner.cancelConnectFailed", { detail: renderMsg(toMessage(e)) }))
+      );
+      return;
+    }
+    if (source === "jumpTest" && hostId) {
+      cancelJumpTest(hostId).catch((e) =>
+        notify("error", i18n.t("banner.cancelConnectFailed", { detail: renderMsg(toMessage(e)) }))
+      );
+    } else {
+      disconnectTunnel(id).catch((e) =>
+        notify("error", i18n.t("banner.cancelConnectFailed", { detail: renderMsg(toMessage(e)) }))
+      );
+    }
+  };
+
+  // User closed the host-key confirmation without answering: abort the
+  // connection attempt / jump test (same routing as the password prompt).
+  const handleHostKeyCancel = () => {
+    if (!pendingHostKey) return;
+    const { id, source, hostId } = pendingHostKey;
+    setHostKeyQueue((prev) => removePromptById(prev, id));
+    if (source === "replace") {
+      cancelHostKey(id).catch((e) =>
+        notify("error", i18n.t("banner.cancelConnectFailed", { detail: renderMsg(toMessage(e)) }))
+      );
+      return;
+    }
     if (source === "jumpTest" && hostId) {
       cancelJumpTest(hostId).catch((e) =>
         notify("error", i18n.t("banner.cancelConnectFailed", { detail: renderMsg(toMessage(e)) }))
@@ -577,6 +669,8 @@ export default function App() {
   // hard fallback).
   const testEntryDisabled =
     pendingPassword !== null ||
+    pendingPassphrase !== null ||
+    pendingHostKey !== null ||
     Array.from(jumpTestStates.values()).some((s) => s.status === "running");
 
   // Optimistically mark the row running, then let the backend registration
@@ -603,13 +697,14 @@ export default function App() {
       cancelJumpTest(hostId).catch((e) =>
         notify("error", renderMsg(toMessage(e)))
       );
-      // If this host's prompt is up, close it with the cancel (§4.4); the
-      // cancelled result event drops the row back to idle.
-      if (pendingPassword?.source === "jumpTest" && pendingPassword.hostId === hostId) {
-        setPendingPassword(null);
-      }
+      // If this host's prompt (its current head, or any queued prompt) is up,
+      // close it with the cancel (§4.4); the cancelled result event drops the
+      // row back to idle. Removing the head reveals the next queued prompt.
+      setPasswordQueue((prev) => removeJumpTestPrompts(prev, hostId));
+      setPassphraseQueue((prev) => removeJumpTestPrompts(prev, hostId));
+      setHostKeyQueue((prev) => removeJumpTestPrompts(prev, hostId));
     },
-    [pendingPassword, notify],
+    [notify],
   );
 
   // "Manage keys" (B9.2): open the panel and start a panel-mode test on the
@@ -674,15 +769,18 @@ export default function App() {
   // and dispatch are read through a ref so the listener never sees stale
   // dialog/page state.
   //
-  // Esc priority: overlay → jump host editor / delete dialog → keys panel
-  // (unmount cleanup calls closeJumpPanel) → tunnel editor → password
-  // (cancel = disconnect / cancel-test) → settings return. FloatingLayer /
-  // MoreMenu close themselves from a capture-phase Esc handler, and the
-  // nested JumpHostEditor swallows Esc in capture phase, so this branch only
-  // runs for the remaining surfaces.
+  // Esc priority: overlay → jump host editor → delete dialog → backend
+  // prompt dialogs (host key → passphrase → password; their modals render
+  // above the keys panel and must close before it) → keys panel (unmount
+  // cleanup calls closeJumpPanel) → tunnel editor → settings return.
+  // FloatingLayer / MoreMenu close themselves from a capture-phase Esc
+  // handler, and the nested JumpHostEditor swallows Esc in capture phase, so
+  // this branch only runs for the remaining surfaces.
   const dialogOpen =
     tunnelEditor !== null ||
     pendingPassword !== null ||
+    pendingPassphrase !== null ||
+    pendingHostKey !== null ||
     jumpHostEditor !== null ||
     deleteJumpHostTarget !== null ||
     jumpKeysPanel !== null;
@@ -732,18 +830,23 @@ export default function App() {
         if (overlay) { setOverlay(null); break; }
         if (jumpHostEditor) { setJumpHostEditor(null); break; }
         if (deleteJumpHostTarget) { setDeleteJumpHostTarget(null); break; }
+        // Prompt dialogs sit above the keys panel (same backdrop z-index, DOM
+        // order), so Esc must cancel the prompt first; only then the panel.
+        if (pendingHostKey) { handleHostKeyCancel(); break; }
+        if (pendingPassphrase) { handlePassphraseCancel(); break; }
+        if (pendingPassword) { handlePasswordCancel(); break; }
         // Keys panel: nulling unmounts it; the panel's cleanup invokes
         // close_jump_panel (which per JD2 also cancels a running test).
         if (jumpKeysPanel) { setJumpKeysPanel(null); break; }
         if (tunnelEditor) { setTunnelEditor(null); break; }
-        if (pendingPassword) { handlePasswordCancel(); break; }
         if (page === "settings") setPage(settingsReturnPage);
         break;
     }
   }, [
     dialogOpen, overlay, jumpHostEditor, deleteJumpHostTarget, jumpKeysPanel,
-    page, pendingPassword, tunnelEditor, settingsReturnPage, notify,
-    handlePasswordCancel,
+    page, pendingPassword, pendingPassphrase, pendingHostKey, tunnelEditor,
+    settingsReturnPage, notify,
+    handlePasswordCancel, handlePassphraseCancel, handleHostKeyCancel,
   ]);
 
   const dispatchRef = useRef(dispatchShortcut);
@@ -933,6 +1036,11 @@ export default function App() {
                   tunnelId={overlay.tunnelId}
                   tunnelName={info.config.name}
                   onReconnect={() => handleReconnect(info.config.id)}
+                  onDisconnect={
+                    info.state.type === "Failed"
+                      ? () => handleDisconnect(info.config.id)
+                      : undefined
+                  }
                   onEdit={() => setTunnelEditor({ mode: "edit", target: info })}
                   onDuplicate={() =>
                     setTunnelEditor({ mode: "duplicate", source: info })
@@ -1018,8 +1126,24 @@ export default function App() {
         />
       )}
 
+      {/* Keys panel renders FIRST: the three prompt modals share the same
+          backdrop z-index, so they must come later in DOM order to stay above
+          (and clickable over) the panel — e.g. the key-replace flow raises
+          passphrase/host-key prompts while the panel is open. */}
+      {jumpKeysPanel && (
+        <JumpKeysPanel
+          host={jumpKeysPanel}
+          notify={notify}
+          onClose={() => setJumpKeysPanel(null)}
+        />
+      )}
+
+      {/* Only the head of each queue is shown; closing (submit) or cancelling
+          dequeues it and reveals the next waiting prompt. */}
+
       {pendingPassword && (
         <PasswordModal
+          key={pendingPassword.id}
           request={pendingPassword}
           alias={
             pendingPassword.hostId
@@ -1027,16 +1151,46 @@ export default function App() {
               : undefined
           }
           notify={notify}
-          onClose={() => setPendingPassword(null)}
+          onClose={() =>
+            setPasswordQueue((prev) => removePromptById(prev, pendingPassword.id))
+          }
           onCancel={handlePasswordCancel}
         />
       )}
 
-      {jumpKeysPanel && (
-        <JumpKeysPanel
-          host={jumpKeysPanel}
+      {pendingPassphrase && (
+        <PassphraseModal
+          key={pendingPassphrase.id}
+          request={pendingPassphrase}
+          alias={
+            pendingPassphrase.hostId
+              ? jumpHosts.find((h) => h.id === pendingPassphrase.hostId)?.alias
+              : undefined
+          }
           notify={notify}
-          onClose={() => setJumpKeysPanel(null)}
+          onClose={() =>
+            setPassphraseQueue((prev) =>
+              removePromptById(prev, pendingPassphrase.id),
+            )
+          }
+          onCancel={handlePassphraseCancel}
+        />
+      )}
+
+      {pendingHostKey && (
+        <HostKeyModal
+          key={pendingHostKey.id}
+          request={pendingHostKey}
+          alias={
+            pendingHostKey.hostId
+              ? jumpHosts.find((h) => h.id === pendingHostKey.hostId)?.alias
+              : undefined
+          }
+          notify={notify}
+          onClose={() =>
+            setHostKeyQueue((prev) => removePromptById(prev, pendingHostKey.id))
+          }
+          onCancel={handleHostKeyCancel}
         />
       )}
     </div>

@@ -693,6 +693,28 @@ pub enum Msg {
     // ── Password prompt payloads (tunnel.rs password_payload) ──
     PromptJumpPassword { user: String, host: String },
     PromptTargetLogin { host: String },
+    /// Passphrase prompt for an encrypted local private key (tunnel.rs).
+    PromptKeyPassphrase { path: String },
+    /// The passphrase entered did not unlock the key; the key is skipped.
+    KeyPassphraseRejected { path: String },
+    /// First contact with a host: its key was recorded (trust on first use).
+    HostKeyRecorded { host: String, port: u16, algorithm: String, fingerprint: String },
+    /// The server's host key conflicts with a recorded one; connection blocked.
+    HostKeyMismatch {
+        host: String,
+        port: u16,
+        algorithm: String,
+        actual_fingerprint: String,
+        expected_fingerprints: Vec<String>,
+    },
+    /// The server's host key is explicitly revoked in `~/.ssh/known_hosts`;
+    /// connection blocked with no way to trust it from the prompt.
+    HostKeyRevoked {
+        host: String,
+        port: u16,
+        algorithm: String,
+        fingerprint: String,
+    },
 
     // ── Parser errors (parser.rs) ──
     ParseTokenizeFailed { detail: String },
@@ -714,6 +736,8 @@ pub enum Msg {
     // ── Command layer (commands.rs) ──
     TunnelNotFound,
     NoPendingPassword,
+    NoPendingPassphrase,
+    NoPendingHostKey,
     ImportKeychainFailed { name: String, detail: String },
     ImportHopKeychainFailed {
         name: String,
@@ -773,6 +797,16 @@ pub enum Msg {
         failures: Vec<String>,
     },
 
+    // ── Config corruption protection (store.rs load path) ──
+    /// Main config file was corrupt; restored from `<name>.bak`.
+    ConfigCorruptRecovered { path: String },
+    /// Main config file is corrupt and no valid backup exists; the raw bytes
+    /// were moved aside to `preserved_as` and the app starts with an empty list.
+    ConfigCorruptPreserved { path: String, preserved_as: String },
+    /// Some entries in a parseable config file were invalid and skipped; the
+    /// original file survives in the backup on the next save.
+    ConfigEntriesSkipped { count: u32 },
+
     // ── Import / export (transfer.rs) ──
     ExportSerializeFailed { detail: String },
     ExportWriteFailed { path: String, detail: String },
@@ -830,6 +864,14 @@ pub struct PasswordResponse {
     pub username: Option<String>,
     /// Path to the local .pub file to upload after auth. None = don't upload.
     pub pubkey_path: Option<String>,
+}
+
+/// User's answer to a private-key passphrase prompt (tunnel.rs).
+#[derive(Debug)]
+pub struct PassphraseResponse {
+    pub passphrase: String,
+    /// Remember the passphrase in the system keychain.
+    pub save: bool,
 }
 
 // ─── Jump-host test & authorized-keys panel (D10–D12) ────────────────────────

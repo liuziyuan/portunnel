@@ -152,6 +152,26 @@ export type Msg =
   | { code: "targetPubkeyUploadFailed"; params: { host: string } }
   | { code: "promptJumpPassword"; params: { user: string; host: string } }
   | { code: "promptTargetLogin"; params: { host: string } }
+  | { code: "promptKeyPassphrase"; params: { path: string } }
+  | { code: "keyPassphraseRejected"; params: { path: string } }
+  | {
+      code: "hostKeyRecorded";
+      params: { host: string; port: number; algorithm: string; fingerprint: string };
+    }
+  | {
+      code: "hostKeyMismatch";
+      params: {
+        host: string;
+        port: number;
+        algorithm: string;
+        actualFingerprint: string;
+        expectedFingerprints: string[];
+      };
+    }
+  | {
+      code: "hostKeyRevoked";
+      params: { host: string; port: number; algorithm: string; fingerprint: string };
+    }
   | { code: "parseTokenizeFailed"; params: { detail: string } }
   | { code: "parseFlagNeedsArg"; params: { flag: string } }
   | { code: "parseInvalidPort"; params: { value: string } }
@@ -169,6 +189,8 @@ export type Msg =
   | { code: "parseJEmptyHost"; params: { hop: string } }
   | { code: "tunnelNotFound" }
   | { code: "noPendingPassword" }
+  | { code: "noPendingPassphrase" }
+  | { code: "noPendingHostKey" }
   | { code: "importKeychainFailed"; params: { name: string; detail: string } }
   | {
       code: "importHopKeychainFailed";
@@ -177,10 +199,12 @@ export type Msg =
   | { code: "importTargetUserKeychainFailed"; params: { name: string; detail: string } }
   | { code: "commandFailed"; params: { detail: string } }
   | { code: "migrationFailed"; params: { legacyDir: string; detail: string } }
-  | {
-      code: "migrationPartialFailed";
+  | { code: "migrationPartialFailed";
       params: { legacyDir: string; newDir: string; failures: string[] };
     }
+  | { code: "configCorruptRecovered"; params: { path: string } }
+  | { code: "configCorruptPreserved"; params: { path: string; preservedAs: string } }
+  | { code: "configEntriesSkipped"; params: { count: number } }
   | { code: "exportSerializeFailed"; params: { detail: string } }
   | { code: "exportWriteFailed"; params: { path: string; detail: string } }
   | { code: "importReadFailed"; params: { path: string; detail: string } }
@@ -284,6 +308,7 @@ export type JumpTestOutcomeKind =
   | "timeout"
   | "unreachable"
   | "auth"
+  | "hostKey"
   | "cancelled"
   | "failed";
 

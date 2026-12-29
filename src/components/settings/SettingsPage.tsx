@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { getDataDir, type UpdateInfo } from "../../api";
+import { getDataDir, getLogDir, type UpdateInfo } from "../../api";
 import type { Notify } from "../../App";
 import i18n from "../../i18n";
 import type { LangChoice } from "../../i18n";
@@ -63,6 +63,7 @@ export default function SettingsPage({
   const { t } = useTranslation();
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [dataDir, setDataDir] = useState("—");
+  const [logDir, setLogDir] = useState("—");
 
   useEffect(() => {
     let alive = true;
@@ -74,6 +75,11 @@ export default function SettingsPage({
         if (!alive) return;
         notify("warn", i18n.t("banner.dataDirFailed"));
       });
+    getLogDir()
+      .then((dir) => {
+        if (alive) setLogDir(dir);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -132,6 +138,7 @@ export default function SettingsPage({
             <AdvancedSection
               notify={notify}
               dataDir={dataDir}
+              logDir={logDir}
               onResetDefaults={onResetDefaults}
             />
           )}

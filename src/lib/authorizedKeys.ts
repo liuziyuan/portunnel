@@ -18,6 +18,8 @@ export function testAdviceKey(kind: JumpTestOutcomeKind): string {
       return "jumpHosts.test.adviceTimeout";
     case "auth":
       return "jumpHosts.test.adviceAuth";
+    case "hostKey":
+      return "jumpHosts.test.adviceHostKey";
     case "unreachable":
     case "failed":
     default:

@@ -8,13 +8,56 @@ use tokio::io::copy_bidirectional;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot, Mutex as TokioMutex};
 
-use crate::model::{ForwardKind, Hop, Msg, PasswordResponse, TunnelConfig, TunnelState};
+use crate::model::{ForwardKind, Hop, Msg, PassphraseResponse, PasswordResponse, TunnelConfig, TunnelState};
 use crate::socks;
 use crate::store;
 
 // Shared state maps, accessible from both tunnel tasks and commands
 pub type StateMap = Arc<StdRwLock<HashMap<String, TunnelState>>>;
 pub type PasswordSenders = Arc<StdMutex<HashMap<String, oneshot::Sender<PasswordResponse>>>>;
+/// Pending private-key passphrase prompts, keyed like the password senders.
+pub type PassphraseSenders = Arc<StdMutex<HashMap<String, oneshot::Sender<PassphraseResponse>>>>;
+/// Passphrases unlocked during one connection attempt (key path -> passphrase)
+/// so multi-hop / two-phase auth never prompts twice for the same key file.
+/// Dropped when the connection attempt ends; never persisted.
+pub type KeyPassCache = Arc<StdMutex<HashMap<String, String>>>;
+
+/// A host-key conflict captured inside `check_server_key` (see known_hosts.rs).
+/// Carries the full server key so the user can choose to trust it, plus the
+/// previously recorded fingerprints for display.
+#[derive(Debug, Clone)]
+pub(crate) struct HostKeyConflict {
+    pub host: String,
+    pub port: u16,
+    pub algorithm: String,
+    pub fingerprint: String,
+    pub key_base64: String,
+    pub expected: Vec<String>,
+}
+pub(crate) type HostKeyConflictSlot = Arc<StdMutex<Option<HostKeyRejection>>>;
+
+/// What `check_server_key` recorded to explain a rejected handshake.
+#[derive(Debug, Clone)]
+pub(crate) enum HostKeyRejection {
+    /// Key conflicts with a recorded one: confirm with the user, possibly
+    /// trust and retry.
+    Conflict(HostKeyConflict),
+    /// Key is listed in `@revoked` in `~/.ssh/known_hosts`: a hard Fatal
+    /// error that must never be turned into a confirmation prompt.
+    Revoked {
+        host: String,
+        port: u16,
+        algorithm: String,
+        fingerprint: String,
+    },
+}
+
+/// The user's answer to a host-key mismatch prompt.
+pub struct HostKeyDecision {
+    pub trust: bool,
+}
+/// Pending host-key confirmations, keyed like the password / passphrase senders.
+pub type HostKeySenders = Arc<StdMutex<HashMap<String, oneshot::Sender<HostKeyDecision>>>>;
 
 pub enum TunnelControl {
     Stop,
@@ -39,6 +82,16 @@ pub(crate) struct SshClientHandler {
     /// forwarded-tcpip callbacks arrive on that same connection. Intermediate
     /// hops always carry None.
     forward_tx: Option<mpsc::UnboundedSender<ForwardedConn>>,
+    /// Destination this connection dials; the server's host key is verified
+    /// against it (known_hosts.rs).
+    host: String,
+    port: u16,
+    /// Written by `check_server_key` when the server key conflicts with a
+    /// recorded one; read by the connect wrapper to surface a structured
+    /// Fatal error instead of the generic retriable handshake failure.
+    host_key_conflict: HostKeyConflictSlot,
+    app: tauri::AppHandle,
+    notice_id: String,
 }
 
 /// When the russh connection task exits (keepalive failure, EOF, etc.),
@@ -57,10 +110,71 @@ impl russh::client::Handler for SshClientHandler {
 
     async fn check_server_key(
         &mut self,
-        _server_public_key: &russh_keys::key::PublicKey,
+        server_public_key: &russh_keys::key::PublicKey,
     ) -> Result<bool, Self::Error> {
-        // TOFU: trust on first use. TODO: verify against known_hosts.
-        Ok(true)
+        use crate::known_hosts::{verify_or_record, HostKeyOutcome};
+        use russh_keys::PublicKeyBase64;
+
+        match verify_or_record(&self.host, self.port, server_public_key) {
+            HostKeyOutcome::Match => Ok(true),
+            HostKeyOutcome::Unknown { algorithm, fingerprint } => {
+                // First contact: recorded in the app store (TOFU). Surface the
+                // fingerprint once so first trust is visible, then continue.
+                tracing::info!(
+                    "First contact with {}:{} — recorded host key ({algorithm} {fingerprint})",
+                    self.host,
+                    self.port
+                );
+                emit_notice(
+                    &self.app,
+                    &self.notice_id,
+                    "success",
+                    &Msg::HostKeyRecorded {
+                        host: self.host.clone(),
+                        port: self.port,
+                        algorithm,
+                        fingerprint,
+                    },
+                );
+                Ok(true)
+            }
+            HostKeyOutcome::Mismatch { algorithm, fingerprint, expected } => {
+                tracing::warn!(
+                    "Host key mismatch for {}:{} (got {algorithm} {fingerprint})",
+                    self.host,
+                    self.port
+                );
+                *self.host_key_conflict.lock().unwrap() =
+                    Some(HostKeyRejection::Conflict(HostKeyConflict {
+                        host: self.host.clone(),
+                        port: self.port,
+                        algorithm,
+                        fingerprint,
+                        key_base64: server_public_key.public_key_base64(),
+                        expected,
+                    }));
+                // Returning false makes russh abort the handshake before any
+                // authentication happens; the connect wrapper maps the slot
+                // into a Fatal HostKeyMismatch error.
+                Ok(false)
+            }
+            HostKeyOutcome::Revoked { algorithm, fingerprint } => {
+                tracing::warn!(
+                    "Host key for {}:{} is revoked (got {algorithm} {fingerprint})",
+                    self.host,
+                    self.port
+                );
+                *self.host_key_conflict.lock().unwrap() = Some(HostKeyRejection::Revoked {
+                    host: self.host.clone(),
+                    port: self.port,
+                    algorithm,
+                    fingerprint,
+                });
+                // Hard rejection: aborts the handshake and maps to Fatal
+                // HostKeyRevoked (no prompt, no retry, no auto-reconnect).
+                Ok(false)
+            }
+        }
     }
 
     async fn server_channel_open_forwarded_tcpip(
@@ -158,6 +272,10 @@ pub(crate) struct PwCtx<'a> {
 pub(crate) const PW_SOURCE_TUNNEL: &str = "tunnel";
 /// Temporary `allow` — the jump-test path (S5) takes this into use.
 pub(crate) const PW_SOURCE_JUMP_TEST: &str = "jumpTest";
+/// Prompt origin for a jump-test "replace key" flow: the test already
+/// finished, so Cancel only needs to drop the waiting prompt (no tunnel or
+/// running test to abort).
+pub(crate) const PW_SOURCE_REPLACE: &str = "replace";
 
 /// An authenticated jump chain plus what the forwarding layer needs.
 /// `chain` is ordered entry hop → final hop; all forwarding uses the final
@@ -339,6 +457,8 @@ pub async fn run_tunnel(
     mut control_rx: mpsc::Receiver<TunnelControl>,
     state_map: StateMap,
     password_senders: PasswordSenders,
+    passphrase_senders: PassphraseSenders,
+    host_key_senders: HostKeySenders,
     app: tauri::AppHandle,
 ) {
     let id = config.id.clone();
@@ -353,6 +473,8 @@ pub async fn run_tunnel(
             &mut control_rx,
             &state_map,
             &password_senders,
+            &passphrase_senders,
+            &host_key_senders,
             &app,
         )
         .await;
@@ -424,6 +546,8 @@ async fn connect_and_forward(
     control_rx: &mut mpsc::Receiver<TunnelControl>,
     state_map: &StateMap,
     password_senders: &PasswordSenders,
+    passphrase_senders: &PassphraseSenders,
+    host_key_senders: &HostKeySenders,
     app: &tauri::AppHandle,
 ) -> Result<(), ConnectError> {
     // Rules whose kind this version does not understand (written by a newer
@@ -448,7 +572,7 @@ async fn connect_and_forward(
         disconnect_rxs,
         forward_rx,
     } = tokio::select! {
-        res = establish_session(config, password_senders, app) => res?,
+        res = establish_session(config, password_senders, passphrase_senders, host_key_senders, app) => res?,
         ctrl = control_rx.recv() => {
             // Abort: `establish_session`'s future (and everything it was
             // awaiting — the TCP connect, an SSH session, a password wait)
@@ -456,6 +580,8 @@ async fn connect_and_forward(
             // for this tunnel so a still-open modal isn't left waiting on a
             // channel nobody will ever answer.
             password_senders.lock().unwrap().remove(&config.id);
+            passphrase_senders.lock().unwrap().remove(&config.id);
+            host_key_senders.lock().unwrap().remove(&config.id);
             return match ctrl {
                 Some(TunnelControl::Stop) | None => Ok(()),
                 Some(TunnelControl::Reconnect) => {
@@ -772,6 +898,8 @@ async fn connect_and_forward(
 async fn establish_session(
     config: &TunnelConfig,
     password_senders: &PasswordSenders,
+    passphrase_senders: &PassphraseSenders,
+    host_key_senders: &HostKeySenders,
     app: &tauri::AppHandle,
 ) -> Result<EstablishedSession, ConnectError> {
     let ssh_config = Arc::new(russh::client::Config {
@@ -800,6 +928,11 @@ async fn establish_session(
         (None, None)
     };
 
+    // Passphrases unlocked during this connection attempt are remembered in
+    // memory (key path -> passphrase) so repeated key loading across hops and
+    // the target second layer never prompts twice for the same key file.
+    let key_pass_cache: KeyPassCache = Arc::new(StdMutex::new(HashMap::new()));
+
     let mut chain: Vec<russh::client::Handle<SshClientHandler>> = Vec::new();
     let mut disconnect_rxs: Vec<oneshot::Receiver<()>> = Vec::new();
 
@@ -823,6 +956,9 @@ async fn establish_session(
             &config.id,
             &config.id,
             password_senders,
+            passphrase_senders,
+            host_key_senders,
+            &key_pass_cache,
             app,
             PwCtx { source: PW_SOURCE_TUNNEL, host_id: None },
         )
@@ -852,6 +988,9 @@ async fn establish_session(
             forward,
             &final_user,
             password_senders,
+            passphrase_senders,
+            host_key_senders,
+            &key_pass_cache,
             app,
         )
         .await
@@ -930,6 +1069,9 @@ async fn auth_single_hop(
     session_id: &str,
     notice_id: &str,
     password_senders: &PasswordSenders,
+    passphrase_senders: &PassphraseSenders,
+    host_key_senders: &HostKeySenders,
+    key_pass_cache: &KeyPassCache,
     app: &tauri::AppHandle,
     ctx: PwCtx<'_>,
 ) -> Result<
@@ -953,7 +1095,18 @@ async fn auth_single_hop(
     // Phase 1: a fresh connection that only tries local key files. The
     // entry hop connects directly; later hops open a channel over the
     // already-authenticated chain.
-    let opened = open_hop_connection(prev, hop, ssh_config.clone(), forward_tx.clone()).await;
+    let opened = open_hop_confirmed(
+        prev,
+        hop,
+        ssh_config.clone(),
+        forward_tx.clone(),
+        session_id,
+        host_key_senders,
+        app,
+        notice_id,
+        ctx,
+    )
+    .await;
     let (mut session, mut disconnect_rx) = match opened {
         Ok(v) => v,
         Err(e) => {
@@ -968,27 +1121,42 @@ async fn auth_single_hop(
         if !p.exists() {
             continue;
         }
-        match russh_keys::load_secret_key(p, None) {
-            Ok(kp) => {
-                match try_publickey_auth(&mut session, &hop.user, kp, &key_path, "jump").await {
-                    Ok(true) => {
-                        pubkey_authed = true;
-                        break;
-                    }
-                    Ok(false) => {}
-                    Err(e) => {
-                        let _ = session
-                            .disconnect(russh::Disconnect::ByApplication, "", "en")
-                            .await;
-                        disconnect_chain_reverse(prev_chain).await;
-                        return Err(ConnectError::Retriable(Msg::JumpKeyAuthError {
-                            detail: e.to_string(),
-                        }));
-                    }
+        // Unencrypted key, remembered/cached passphrase, or an interactive
+        // passphrase prompt. The passphrase itself is never logged.
+        if let Some(kp) = load_private_key_interactive(
+            &key_path,
+            session_id,
+            passphrase_senders,
+            key_pass_cache,
+            notice_id,
+            app,
+            ctx,
+        )
+        .await
+        {
+            match try_publickey_auth(&mut session, &hop.user, kp, &key_path, "jump").await {
+                Ok(true) => {
+                    pubkey_authed = true;
+                    break;
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    let _ = session
+                        .disconnect(russh::Disconnect::ByApplication, "", "en")
+                        .await;
+                    disconnect_chain_reverse(prev_chain).await;
+                    return Err(ConnectError::Retriable(Msg::JumpKeyAuthError {
+                        detail: e.to_string(),
+                    }));
                 }
             }
-            Err(e) => tracing::debug!("Cannot load key {}: {}", key_path, e),
         }
+    }
+
+    // ssh-agent identities are the last public-key stop before the password
+    // phase (Unix only; Windows agents are unsupported by russh-keys 0.44).
+    if !pubkey_authed && try_agent_auth(&mut session, &hop.user, "jump").await {
+        pubkey_authed = true;
     }
 
     let outcome = if pubkey_authed {
@@ -1005,7 +1173,19 @@ async fn auth_single_hop(
         let _ = session
             .disconnect(russh::Disconnect::ByApplication, "", "en")
             .await;
-        match open_hop_connection(prev, hop, ssh_config.clone(), forward_tx).await {
+        match open_hop_confirmed(
+            prev,
+            hop,
+            ssh_config.clone(),
+            forward_tx,
+            session_id,
+            host_key_senders,
+            app,
+            notice_id,
+            ctx,
+        )
+        .await
+        {
             Ok((s2, rx2)) => {
                 session = s2;
                 disconnect_rx = rx2;
@@ -1111,11 +1291,19 @@ async fn connect_jump_host(
     ssh_config: Arc<russh::client::Config>,
     hop: &Hop,
     forward_tx: Option<mpsc::UnboundedSender<ForwardedConn>>,
+    conflict_slot: &HostKeyConflictSlot,
+    app: &tauri::AppHandle,
+    notice_id: &str,
 ) -> Result<(russh::client::Handle<SshClientHandler>, oneshot::Receiver<()>), ConnectError> {
     let (disconnect_tx, disconnect_rx) = oneshot::channel::<()>();
     let handler = SshClientHandler {
         disconnect_tx: Some(disconnect_tx),
         forward_tx,
+        host: hop.host.clone(),
+        port: hop.port,
+        host_key_conflict: conflict_slot.clone(),
+        app: app.clone(),
+        notice_id: notice_id.to_string(),
     };
     let connect_fut = russh::client::connect(
         ssh_config,
@@ -1132,6 +1320,11 @@ async fn connect_jump_host(
             })
         })?
         .map_err(|e| {
+            // A rejected host key must never be misclassified as a retriable
+            // network failure (that would auto-reconnect in a loop).
+            if let Some(msg) = take_host_key_conflict(conflict_slot) {
+                return ConnectError::Fatal(msg);
+            }
             ConnectError::Retriable(Msg::JumpConnectFailed {
                 detail: e.to_string(),
             })
@@ -1147,10 +1340,60 @@ async fn open_hop_connection(
     hop: &Hop,
     ssh_config: Arc<russh::client::Config>,
     forward_tx: Option<mpsc::UnboundedSender<ForwardedConn>>,
+    conflict_slot: &HostKeyConflictSlot,
+    app: &tauri::AppHandle,
+    notice_id: &str,
 ) -> Result<(russh::client::Handle<SshClientHandler>, oneshot::Receiver<()>), ConnectError> {
     match prev {
-        None => connect_jump_host(ssh_config, hop, forward_tx).await,
-        Some(prev) => open_hop_session(prev, hop, ssh_config, forward_tx).await,
+        None => {
+            connect_jump_host(ssh_config, hop, forward_tx, conflict_slot, app, notice_id).await
+        }
+        Some(prev) => {
+            open_hop_session(prev, hop, ssh_config, forward_tx, conflict_slot, app, notice_id).await
+        }
+    }
+}
+
+/// Open one hop's connection with host-key confirmation: when the server key
+/// conflicts with a recorded one, the handshake is rejected first (Fatal
+/// HostKeyMismatch), then the user is asked; on "trust" the new key is
+/// recorded and the open is retried exactly once. No further loops.
+#[allow(clippy::too_many_arguments)]
+async fn open_hop_confirmed(
+    prev: Option<&russh::client::Handle<SshClientHandler>>,
+    hop: &Hop,
+    ssh_config: Arc<russh::client::Config>,
+    forward_tx: Option<mpsc::UnboundedSender<ForwardedConn>>,
+    session_id: &str,
+    host_key_senders: &HostKeySenders,
+    app: &tauri::AppHandle,
+    notice_id: &str,
+    ctx: PwCtx<'_>,
+) -> Result<(russh::client::Handle<SshClientHandler>, oneshot::Receiver<()>), ConnectError> {
+    let slot: HostKeyConflictSlot = Arc::new(StdMutex::new(None));
+    match open_hop_connection(
+        prev,
+        hop,
+        ssh_config.clone(),
+        forward_tx.clone(),
+        &slot,
+        app,
+        notice_id,
+    )
+    .await
+    {
+        Ok(v) => Ok(v),
+        Err(err @ ConnectError::Fatal(Msg::HostKeyMismatch { .. })) => {
+            let Some(conflict) = take_host_key_mismatch(&slot) else {
+                return Err(err);
+            };
+            if !confirm_host_key_change(&conflict, session_id, host_key_senders, app, ctx).await {
+                return Err(host_key_mismatch_error(&conflict));
+            }
+            let retry_slot: HostKeyConflictSlot = Arc::new(StdMutex::new(None));
+            open_hop_connection(prev, hop, ssh_config, forward_tx, &retry_slot, app, notice_id).await
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -1164,14 +1407,23 @@ async fn open_hop_session(
     hop: &Hop,
     ssh_config: Arc<russh::client::Config>,
     forward_tx: Option<mpsc::UnboundedSender<ForwardedConn>>,
+    conflict_slot: &HostKeyConflictSlot,
+    app: &tauri::AppHandle,
+    notice_id: &str,
 ) -> Result<(russh::client::Handle<SshClientHandler>, oneshot::Receiver<()>), ConnectError> {
     let (disconnect_tx, disconnect_rx) = oneshot::channel::<()>();
     let handler = SshClientHandler {
         disconnect_tx: Some(disconnect_tx),
         forward_tx,
+        host: hop.host.clone(),
+        port: hop.port,
+        host_key_conflict: conflict_slot.clone(),
+        app: app.clone(),
+        notice_id: notice_id.to_string(),
     };
     let host = hop.host.clone();
     let port = hop.port;
+    let conflict_for_err = conflict_slot.clone();
     let connect_fut = async move {
         let channel = prev
             .channel_open_direct_tcpip(&host, port as u32, "127.0.0.1", 0)
@@ -1187,6 +1439,9 @@ async fn open_hop_session(
         russh::client::connect_stream(ssh_config, stream, handler)
             .await
             .map_err(|e| {
+                if let Some(msg) = take_host_key_conflict(&conflict_for_err) {
+                    return ConnectError::Fatal(msg);
+                }
                 ConnectError::Retriable(Msg::HopConnectFailed {
                     host: host.clone(),
                     port,
@@ -1242,6 +1497,337 @@ fn hop_auth_failure_msg(index: usize, total: usize, user: &str, host: &str) -> M
 
 /// Try public-key auth with one loaded key.
 ///
+/// True when loading a private key failed only because it is encrypted and
+/// needs a passphrase (OpenSSH format / legacy PEM -> KeyIsEncrypted, PKCS#8
+/// -> ssh_key::Error::Encrypted). Other errors (corrupt / unsupported) are
+/// not passphrase-fixable.
+fn is_encrypted_key_error(e: &russh_keys::Error) -> bool {
+    match e {
+        russh_keys::Error::KeyIsEncrypted => true,
+        russh_keys::Error::SshKey(inner) => matches!(inner, ssh_key::Error::Encrypted),
+        _ => false,
+    }
+}
+
+/// Turn a host-key conflict into its structured Fatal error message.
+fn host_key_mismatch_msg(c: &HostKeyConflict) -> Msg {
+    Msg::HostKeyMismatch {
+        host: c.host.clone(),
+        port: c.port,
+        algorithm: c.algorithm.clone(),
+        actual_fingerprint: c.fingerprint.clone(),
+        expected_fingerprints: c.expected.clone(),
+    }
+}
+
+/// Turn a recorded host-key rejection into its structured Fatal error message.
+fn host_key_rejection_msg(r: &HostKeyRejection) -> Msg {
+    match r {
+        HostKeyRejection::Conflict(c) => host_key_mismatch_msg(c),
+        HostKeyRejection::Revoked {
+            host,
+            port,
+            algorithm,
+            fingerprint,
+        } => Msg::HostKeyRevoked {
+            host: host.clone(),
+            port: *port,
+            algorithm: algorithm.clone(),
+            fingerprint: fingerprint.clone(),
+        },
+    }
+}
+
+fn host_key_mismatch_error(c: &HostKeyConflict) -> ConnectError {
+    ConnectError::Fatal(host_key_mismatch_msg(c))
+}
+
+/// Take the rejection captured during a failed handshake, if any. The slot is
+/// per-attempt, so there is no cross-talk between concurrent connections.
+fn take_host_key_conflict(slot: &HostKeyConflictSlot) -> Option<Msg> {
+    slot.lock()
+        .unwrap()
+        .take()
+        .map(|r| host_key_rejection_msg(&r))
+}
+
+/// Take the captured conflict for the confirmation flow only. Revoked keys
+/// yield `None`: they must never reach the trust prompt.
+fn take_host_key_mismatch(slot: &HostKeyConflictSlot) -> Option<HostKeyConflict> {
+    match slot.lock().unwrap().take() {
+        Some(HostKeyRejection::Conflict(c)) => Some(c),
+        _ => None,
+    }
+}
+
+/// Ask the user whether to trust a changed host key. Same wait contract as
+/// the password prompt: sender registered by session id, 5-minute timeout,
+/// Stop/Reconnect/cancel drops the future and the caller's cancel branch
+/// removes the slot.
+async fn request_host_key_decision(
+    conflict: &HostKeyConflict,
+    session_id: &str,
+    host_key_senders: &HostKeySenders,
+    app: &tauri::AppHandle,
+    ctx: PwCtx<'_>,
+) -> Option<bool> {
+    let (tx, rx) = oneshot::channel::<HostKeyDecision>();
+    host_key_senders
+        .lock()
+        .unwrap()
+        .insert(session_id.to_string(), tx);
+    let msg = host_key_mismatch_msg(conflict);
+    let mut payload = serde_json::json!({
+        "id": session_id,
+        "prompt": serde_json::to_value(&msg).unwrap_or(serde_json::Value::Null),
+        "host": conflict.host,
+        "port": conflict.port,
+        "algorithm": conflict.algorithm,
+        "actualFingerprint": conflict.fingerprint,
+        "expectedFingerprints": conflict.expected,
+        "source": ctx.source,
+    });
+    if let Some(host_id) = ctx.host_id {
+        payload["hostId"] = serde_json::json!(host_id);
+    }
+    let _ = app.emit("tunnel://host-key-required", payload);
+
+    match tokio::time::timeout(Duration::from_secs(300), rx).await {
+        Ok(Ok(decision)) => Some(decision.trust),
+        Ok(Err(_)) => {
+            tracing::warn!("Host-key decision channel dropped");
+            None
+        }
+        Err(_) => {
+            tracing::warn!("Host-key confirmation timed out");
+            host_key_senders.lock().unwrap().remove(session_id);
+            None
+        }
+    }
+}
+
+/// Show the host-key mismatch prompt; on "trust" record the new key so the
+/// explicit retry in the caller matches. Returns false on reject/cancel/timeout.
+async fn confirm_host_key_change(
+    conflict: &HostKeyConflict,
+    session_id: &str,
+    host_key_senders: &HostKeySenders,
+    app: &tauri::AppHandle,
+    ctx: PwCtx<'_>,
+) -> bool {
+    let Some(trust) =
+        request_host_key_decision(conflict, session_id, host_key_senders, app, ctx).await
+    else {
+        return false;
+    };
+    if trust {
+        if let Err(e) = crate::known_hosts::trust_new_key(
+            &conflict.host,
+            conflict.port,
+            &conflict.algorithm,
+            &conflict.key_base64,
+        ) {
+            tracing::warn!(
+                "Failed to record trusted host key for {}:{}: {}",
+                conflict.host,
+                conflict.port,
+                e
+            );
+        }
+        true
+    } else {
+        false
+    }
+}
+
+/// Ask the user for a private-key passphrase. Mirrors the password prompt
+/// contract: sender registered by session id, 5-minute wait, on timeout the
+/// slot is removed; Stop/Reconnect/cancel drops this future and the caller's
+/// cancel branch removes the slot. `source`/`hostId` let the frontend route
+/// Cancel (jump test -> cancel test, tunnel -> disconnect).
+async fn request_passphrase(
+    key_path: &str,
+    session_id: &str,
+    passphrase_senders: &PassphraseSenders,
+    app: &tauri::AppHandle,
+    ctx: PwCtx<'_>,
+) -> Option<PassphraseResponse> {
+    let (tx, rx) = oneshot::channel::<PassphraseResponse>();
+    {
+        passphrase_senders
+            .lock()
+            .unwrap()
+            .insert(session_id.to_string(), tx);
+    }
+    let prompt = Msg::PromptKeyPassphrase {
+        path: key_path.to_string(),
+    };
+    let mut payload = serde_json::json!({
+        "id": session_id,
+        "prompt": serde_json::to_value(&prompt).unwrap_or(serde_json::Value::Null),
+        "path": key_path,
+        "source": ctx.source,
+    });
+    if let Some(host_id) = ctx.host_id {
+        payload["hostId"] = serde_json::json!(host_id);
+    }
+    let _ = app.emit("tunnel://passphrase-required", payload);
+
+    match tokio::time::timeout(Duration::from_secs(300), rx).await {
+        Ok(Ok(resp)) => Some(resp),
+        Ok(Err(_)) => {
+            tracing::warn!("Passphrase channel dropped");
+            None
+        }
+        Err(_) => {
+            tracing::warn!("Passphrase prompt timed out");
+            passphrase_senders.lock().unwrap().remove(session_id);
+            None
+        }
+    }
+}
+
+/// Open one local private key for public-key auth: plain load first; if the
+/// key is encrypted, try the passphrase unlocked earlier in this connection
+/// attempt, then the keychain-remembered one, then prompt the user. A wrong
+/// passphrase emits a warn notice and skips the key (the flow continues to
+/// the next key / agent / password phase). The passphrase is never logged.
+#[allow(clippy::too_many_arguments)]
+async fn load_private_key_interactive(
+    key_path: &str,
+    session_id: &str,
+    passphrase_senders: &PassphraseSenders,
+    key_pass_cache: &KeyPassCache,
+    notice_id: &str,
+    app: &tauri::AppHandle,
+    ctx: PwCtx<'_>,
+) -> Option<russh_keys::key::KeyPair> {
+    let p = std::path::Path::new(key_path);
+    match russh_keys::load_secret_key(p, None) {
+        Ok(kp) => return Some(kp),
+        Err(e) if is_encrypted_key_error(&e) => {
+            tracing::debug!("Private key {} is encrypted; passphrase required", key_path);
+        }
+        Err(e) => {
+            tracing::debug!("Cannot load key {}: {}", key_path, e);
+            return None;
+        }
+    }
+
+    // Already unlocked earlier during this same connection attempt.
+    let cached = key_pass_cache.lock().unwrap().get(key_path).cloned();
+    if let Some(pass) = cached {
+        match russh_keys::load_secret_key(p, Some(&pass)) {
+            Ok(kp) => return Some(kp),
+            Err(e) => {
+                // Key file changed under us; drop the stale cached passphrase.
+                tracing::debug!("Cached passphrase no longer unlocks {}: {}", key_path, e);
+                key_pass_cache.lock().unwrap().remove(key_path);
+            }
+        }
+    }
+
+    // Remembered passphrase in the system keychain.
+    if let Some(pass) = store::get_key_passphrase(key_path) {
+        match russh_keys::load_secret_key(p, Some(&pass)) {
+            Ok(kp) => {
+                key_pass_cache
+                    .lock()
+                    .unwrap()
+                    .insert(key_path.to_string(), pass);
+                return Some(kp);
+            }
+            Err(e) => {
+                tracing::warn!("Saved passphrase rejected for {}: {}", key_path, e);
+                let _ = store::delete_key_passphrase(key_path);
+            }
+        }
+    }
+
+    let resp = request_passphrase(key_path, session_id, passphrase_senders, app, ctx).await?;
+    match russh_keys::load_secret_key(p, Some(&resp.passphrase)) {
+        Ok(kp) => {
+            key_pass_cache
+                .lock()
+                .unwrap()
+                .insert(key_path.to_string(), resp.passphrase.clone());
+            if resp.save {
+                if let Err(e) = store::set_key_passphrase(key_path, &resp.passphrase) {
+                    tracing::warn!("Failed to save passphrase for {}: {}", key_path, e);
+                }
+            }
+            Some(kp)
+        }
+        Err(e) => {
+            tracing::warn!("Passphrase did not unlock {}: {}", key_path, e);
+            emit_notice(
+                app,
+                notice_id,
+                "warn",
+                &Msg::KeyPassphraseRejected {
+                    path: key_path.to_string(),
+                },
+            );
+            None
+        }
+    }
+}
+
+/// Try the identities offered by the local ssh-agent (Unix only; Windows
+/// agents are unsupported by russh-keys 0.44). Runs on the same public-key
+/// connection as the key-file loop, so it shares that phase's MaxAuthTries
+/// budget and never affects the password phase's fresh connection.
+#[cfg(unix)]
+async fn try_agent_auth(
+    session: &mut russh::client::Handle<SshClientHandler>,
+    user: &str,
+    layer: &str,
+) -> bool {
+    use russh_keys::agent::client::AgentClient;
+    use russh_keys::key::PublicKey;
+
+    let mut agent = match AgentClient::connect_env().await {
+        Ok(a) => a,
+        Err(e) => {
+            tracing::debug!("ssh-agent unavailable ({}): {}", layer, e);
+            return false;
+        }
+    };
+    let identities: Vec<PublicKey> = match agent.request_identities().await {
+        Ok(ids) => ids,
+        Err(e) => {
+            tracing::debug!("ssh-agent request_identities failed ({}): {}", layer, e);
+            return false;
+        }
+    };
+    if identities.is_empty() {
+        tracing::debug!("ssh-agent has no identities ({})", layer);
+        return false;
+    }
+    for identity in identities {
+        let (returned, result) = session.authenticate_future(user, identity, agent).await;
+        match result {
+            Ok(true) => {
+                tracing::info!("Auth OK via ssh-agent ({})", layer);
+                return true;
+            }
+            Ok(false) => {}
+            Err(e) => tracing::debug!("ssh-agent auth error ({}): {}", layer, e),
+        }
+        agent = returned;
+    }
+    false
+}
+
+#[cfg(not(unix))]
+async fn try_agent_auth(
+    _session: &mut russh::client::Handle<SshClientHandler>,
+    _user: &str,
+    _layer: &str,
+) -> bool {
+    false
+}
+
 /// For RSA keys, modern servers reject the legacy `ssh-rsa` (SHA-1) signature
 /// and require `rsa-sha2-256/512`. russh's `authenticate_publickey` defaults to
 /// the key's own hash (SHA-1 for a freshly loaded RSA key), which such servers
@@ -1508,50 +2094,127 @@ async fn password_phase(
 /// The public-key attempt needs a username; we use the remembered one (from a
 /// prior successful login) or derive a default from the jump username by
 /// stripping the "@domain" realm (e.g. "liu.zy@pg.com" → "liu.zy").
+/// Open a fresh SSH session to target:port over a new direct-tcpip channel.
+/// Each call gets its own MaxAuthTries budget, just like the jump-host phases.
+async fn open_target_session(
+    jump: &russh::client::Handle<SshClientHandler>,
+    host: &str,
+    port: u16,
+    conflict_slot: &HostKeyConflictSlot,
+    app: &tauri::AppHandle,
+    notice_id: &str,
+) -> Result<russh::client::Handle<SshClientHandler>, ConnectError> {
+    let channel = jump
+        .channel_open_direct_tcpip(host, port as u32, "127.0.0.1", 0)
+        .await
+        .map_err(|e| {
+            ConnectError::Retriable(Msg::TargetChannelOpenFailed {
+                host: host.to_string(),
+                port,
+                detail: e.to_string(),
+            })
+        })?;
+    let stream = channel.into_stream();
+    let ssh_config = Arc::new(russh::client::Config::default());
+    let (tx, _rx) = oneshot::channel::<()>();
+    let handler = SshClientHandler {
+        disconnect_tx: Some(tx),
+        forward_tx: None,
+        host: host.to_string(),
+        port,
+        host_key_conflict: conflict_slot.clone(),
+        app: app.clone(),
+        notice_id: notice_id.to_string(),
+    };
+    russh::client::connect_stream(ssh_config, stream, handler)
+        .await
+        .map_err(|e| {
+            if let Some(msg) = take_host_key_conflict(conflict_slot) {
+                return ConnectError::Fatal(msg);
+            }
+            ConnectError::Retriable(Msg::TargetConnectFailed {
+                detail: e.to_string(),
+            })
+        })
+}
+
+/// Target-session variant of `open_hop_confirmed`: reject + ask + record +
+/// retry once on a host-key mismatch. The mismatch source is the target host
+/// reached through the jump host — a compromised jump host could otherwise
+/// fake that server and harvest the target password.
+async fn open_target_confirmed(
+    jump: &russh::client::Handle<SshClientHandler>,
+    host: &str,
+    port: u16,
+    session_id: &str,
+    host_key_senders: &HostKeySenders,
+    app: &tauri::AppHandle,
+) -> Result<russh::client::Handle<SshClientHandler>, ConnectError> {
+    let ctx = PwCtx {
+        source: PW_SOURCE_TUNNEL,
+        host_id: None,
+    };
+    let notice_id = session_id;
+    let slot: HostKeyConflictSlot = Arc::new(StdMutex::new(None));
+    match open_target_session(jump, host, port, &slot, app, notice_id).await {
+        Ok(v) => Ok(v),
+        Err(err @ ConnectError::Fatal(Msg::HostKeyMismatch { .. })) => {
+            let Some(conflict) = take_host_key_mismatch(&slot) else {
+                return Err(err);
+            };
+            if !confirm_host_key_change(&conflict, session_id, host_key_senders, app, ctx).await {
+                return Err(host_key_mismatch_error(&conflict));
+            }
+            let retry_slot: HostKeyConflictSlot = Arc::new(StdMutex::new(None));
+            open_target_session(jump, host, port, &retry_slot, app, notice_id).await
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Direct (entry-hop) connect variant of `open_hop_confirmed`, used by the
+/// replace-key login verification.
+async fn connect_jump_confirmed(
+    ssh_config: Arc<russh::client::Config>,
+    hop: &Hop,
+    session_id: &str,
+    host_key_senders: &HostKeySenders,
+    app: &tauri::AppHandle,
+    notice_id: &str,
+    ctx: PwCtx<'_>,
+) -> Result<(russh::client::Handle<SshClientHandler>, oneshot::Receiver<()>), ConnectError> {
+    let slot: HostKeyConflictSlot = Arc::new(StdMutex::new(None));
+    match connect_jump_host(ssh_config.clone(), hop, None, &slot, app, notice_id).await {
+        Ok(v) => Ok(v),
+        Err(err @ ConnectError::Fatal(Msg::HostKeyMismatch { .. })) => {
+            let Some(conflict) = take_host_key_mismatch(&slot) else {
+                return Err(err);
+            };
+            if !confirm_host_key_change(&conflict, session_id, host_key_senders, app, ctx).await {
+                return Err(host_key_mismatch_error(&conflict));
+            }
+            let retry_slot: HostKeyConflictSlot = Arc::new(StdMutex::new(None));
+            connect_jump_host(ssh_config, hop, None, &retry_slot, app, notice_id).await
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn setup_second_layer(
     jump: &russh::client::Handle<SshClientHandler>,
     config: &TunnelConfig,
     forward: &crate::model::ForwardSpec,
     jump_user: &str,
     password_senders: &PasswordSenders,
+    passphrase_senders: &PassphraseSenders,
+    host_key_senders: &HostKeySenders,
+    key_pass_cache: &KeyPassCache,
     app: &tauri::AppHandle,
 ) -> Result<AuthOutcome, ConnectError> {
     let id = &config.id;
     let host = &forward.remote_host;
     let port = forward.remote_port;
-
-    // Open a fresh SSH session to target:port over a new direct-tcpip channel.
-    // Each call gets its own MaxAuthTries budget, just like the jump-host phases.
-    async fn open_target_session(
-        jump: &russh::client::Handle<SshClientHandler>,
-        host: &str,
-        port: u16,
-    ) -> Result<russh::client::Handle<SshClientHandler>, ConnectError> {
-        let channel = jump
-            .channel_open_direct_tcpip(host, port as u32, "127.0.0.1", 0)
-            .await
-            .map_err(|e| {
-                ConnectError::Retriable(Msg::TargetChannelOpenFailed {
-                    host: host.to_string(),
-                    port,
-                    detail: e.to_string(),
-                })
-            })?;
-        let stream = channel.into_stream();
-        let ssh_config = Arc::new(russh::client::Config::default());
-        let (tx, _rx) = oneshot::channel::<()>();
-        let handler = SshClientHandler {
-            disconnect_tx: Some(tx),
-            forward_tx: None,
-        };
-        russh::client::connect_stream(ssh_config, stream, handler)
-            .await
-            .map_err(|e| {
-                ConnectError::Retriable(Msg::TargetConnectFailed {
-                    detail: e.to_string(),
-                })
-            })
-    }
 
     // Candidate username for the pubkey attempt: remembered first, else derived
     // from the final hop's username by stripping the "@domain" realm.
@@ -1563,29 +2226,39 @@ async fn setup_second_layer(
 
     // Phase 1: public-key auth on its own connection.
     if let Some(user) = candidate_user {
-        let mut session = open_target_session(jump, host, port).await?;
+        let mut session = open_target_confirmed(jump, host, port, id, host_key_senders, app).await?;
         let mut pubkey_authed = false;
         for key_path in key_paths(config.identity_file.as_deref()) {
             let p = std::path::Path::new(&key_path);
             if !p.exists() {
                 continue;
             }
-            match russh_keys::load_secret_key(p, None) {
-                Ok(kp) => {
-                    if try_publickey_auth(&mut session, &user, kp, &key_path, "target")
-                        .await
-                        .map_err(|e| {
-                            ConnectError::Retriable(Msg::TargetKeyAuthError {
-                                detail: e.to_string(),
-                            })
-                        })?
-                    {
-                        pubkey_authed = true;
-                        break;
-                    }
+            if let Some(kp) = load_private_key_interactive(
+                &key_path,
+                id,
+                passphrase_senders,
+                key_pass_cache,
+                id,
+                app,
+                PwCtx { source: PW_SOURCE_TUNNEL, host_id: None },
+            )
+            .await
+            {
+                if try_publickey_auth(&mut session, &user, kp, &key_path, "target")
+                    .await
+                    .map_err(|e| {
+                        ConnectError::Retriable(Msg::TargetKeyAuthError {
+                            detail: e.to_string(),
+                        })
+                    })?
+                {
+                    pubkey_authed = true;
+                    break;
                 }
-                Err(e) => tracing::debug!("Cannot load key {}: {}", key_path, e),
             }
+        }
+        if !pubkey_authed && try_agent_auth(&mut session, &user, "target").await {
+            pubkey_authed = true;
         }
         if pubkey_authed {
             let _ = session
@@ -1600,7 +2273,7 @@ async fn setup_second_layer(
 
     // Phase 2: password prompt on a brand-new connection (clean auth budget).
     // Username unknown → prompt (need_username=true). Port fixed at 22.
-    let mut session = open_target_session(jump, host, port).await?;
+    let mut session = open_target_confirmed(jump, host, port, id, host_key_senders, app).await?;
     let outcome = password_phase(
         &mut session,
         None,
@@ -2041,6 +2714,11 @@ pub(crate) async fn write_authorized_keys(
 pub(crate) fn classify_test_outcome(err: ConnectError) -> (&'static str, Option<Msg>) {
     match err {
         ConnectError::Retriable(msg @ Msg::JumpConnectTimeout { .. }) => ("timeout", Some(msg)),
+        // A changed host key is not an auth failure; give it its own kind so
+        // the UI shows the right advice instead of "password wrong". A revoked
+        // key is likewise a host-key failure, not an auth failure.
+        ConnectError::Fatal(msg @ Msg::HostKeyMismatch { .. }) => ("hostKey", Some(msg)),
+        ConnectError::Fatal(msg @ Msg::HostKeyRevoked { .. }) => ("hostKey", Some(msg)),
         ConnectError::Fatal(msg) => ("auth", Some(msg)),
         ConnectError::Retriable(msg) => ("unreachable", Some(msg)),
     }
@@ -2052,29 +2730,54 @@ pub(crate) fn classify_test_outcome(err: ConnectError) -> (&'static str, Option<
 /// no password prompt. Used by "upload & replace" before the old key may be
 /// deleted (B10.1). Errors come back as structured Msgs; a key that loads but
 /// is rejected returns `Ok(false)`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn verify_private_key_login(
     hop: &Hop,
     private_key_path: &str,
+    session_id: &str,
+    passphrase_senders: &PassphraseSenders,
+    host_key_senders: &HostKeySenders,
+    key_pass_cache: &KeyPassCache,
+    app: &tauri::AppHandle,
+    ctx: PwCtx<'_>,
 ) -> std::result::Result<bool, Msg> {
     let ssh_config = Arc::new(russh::client::Config {
         keepalive_interval: Some(Duration::from_secs(15)),
         keepalive_max: 3,
         ..Default::default()
     });
-    let (mut session, _disconnect_rx) = connect_jump_host(ssh_config, hop, None)
-        .await
-        .map_err(|e| match e {
-            ConnectError::Fatal(m) | ConnectError::Retriable(m) => m,
-        })?;
-    let load_result = russh_keys::load_secret_key(std::path::Path::new(private_key_path), None);
-    let outcome = match load_result {
-        Ok(kp) => try_publickey_auth(&mut session, &hop.user, kp, private_key_path, "jumptest")
+    let notice_id = ctx.host_id.unwrap_or(session_id);
+    let (mut session, _disconnect_rx) = connect_jump_confirmed(
+        ssh_config,
+        hop,
+        session_id,
+        host_key_senders,
+        app,
+        notice_id,
+        ctx,
+    )
+    .await
+    .map_err(|e| match e {
+        ConnectError::Fatal(m) | ConnectError::Retriable(m) => m,
+    })?;
+    let loaded = load_private_key_interactive(
+        private_key_path,
+        session_id,
+        passphrase_senders,
+        key_pass_cache,
+        notice_id,
+        app,
+        ctx,
+    )
+    .await;
+    let outcome = match loaded {
+        Some(kp) => try_publickey_auth(&mut session, &hop.user, kp, private_key_path, "jumptest")
             .await
             .map_err(|e| Msg::JumpReplaceLoginFailed {
                 detail: e.to_string(),
             }),
-        Err(e) => Err(Msg::JumpReplaceLoginFailed {
-            detail: e.to_string(),
+        None => Err(Msg::JumpReplaceLoginFailed {
+            detail: format!("cannot unlock private key {private_key_path}"),
         }),
     };
     let _ = session
@@ -2119,12 +2822,15 @@ fn emit_jump_test_result(
 /// ordering: the frontend may call `list_authorized_keys` as soon as the
 /// event arrives). There is NO retry loop — a failure is final (B1.4).
 /// Never touches the tunnel state map or `tunnel://state-changed` (B6.2).
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_jump_test(
     host: crate::model::JumpHost,
     mode: crate::model::JumpTestMode,
     seq: u64,
     mut cancel_rx: oneshot::Receiver<()>,
     password_senders: PasswordSenders,
+    passphrase_senders: PassphraseSenders,
+    host_key_senders: HostKeySenders,
     app: tauri::AppHandle,
 ) {
     let session_id = format!("jumptest:{}", host.id);
@@ -2139,6 +2845,7 @@ pub(crate) async fn run_jump_test(
         ..Default::default()
     });
 
+    let key_pass_cache: KeyPassCache = Arc::new(StdMutex::new(HashMap::new()));
     let auth_fut = auth_single_hop(
         &[], // no previous hops: the test connects to the entry hop directly
         None,
@@ -2150,6 +2857,9 @@ pub(crate) async fn run_jump_test(
         &session_id,
         &host.id, // pubkey-upload notices carry the host id, not a tunnel id
         &password_senders,
+        &passphrase_senders,
+        &host_key_senders,
+        &key_pass_cache,
         &app,
         PwCtx { source: PW_SOURCE_JUMP_TEST, host_id: Some(&host.id) },
     );
@@ -2160,6 +2870,8 @@ pub(crate) async fn run_jump_test(
         // `auth_fut` here closes the hop's connection.
         _ = &mut cancel_rx => {
             password_senders.lock().unwrap().remove(&session_id);
+            passphrase_senders.lock().unwrap().remove(&session_id);
+            host_key_senders.lock().unwrap().remove(&session_id);
             emit_jump_test_result(&app, &host.id, seq, "cancelled", None, None);
         }
         res = auth_fut => match res {
@@ -2891,5 +3603,64 @@ mod tests {
             result.warning,
             Some(Msg::CommandFailed { .. })
         ));
+    }
+
+    #[test]
+    fn classify_test_outcome_marks_host_key_mismatch() {
+        let (kind, msg) = classify_test_outcome(ConnectError::Fatal(Msg::HostKeyMismatch {
+            host: "h".into(),
+            port: 22,
+            algorithm: "ssh-ed25519".into(),
+            actual_fingerprint: "SHA256:new".into(),
+            expected_fingerprints: vec!["SHA256:old".into()],
+        }));
+        assert_eq!(kind, "hostKey");
+        assert!(matches!(msg, Some(Msg::HostKeyMismatch { .. })));
+    }
+
+    #[test]
+    fn classify_test_outcome_marks_revoked_as_host_key() {
+        let (kind, msg) = classify_test_outcome(ConnectError::Fatal(Msg::HostKeyRevoked {
+            host: "h".into(),
+            port: 22,
+            algorithm: "ssh-ed25519".into(),
+            fingerprint: "SHA256:bad".into(),
+        }));
+        assert_eq!(kind, "hostKey");
+        assert!(matches!(msg, Some(Msg::HostKeyRevoked { .. })));
+    }
+
+    #[test]
+    fn revoked_rejection_maps_to_fatal_and_never_to_conflict_prompt() {
+        let slot: HostKeyConflictSlot = Arc::new(StdMutex::new(Some(
+            HostKeyRejection::Revoked {
+                host: "h".into(),
+                port: 22,
+                algorithm: "ssh-ed25519".into(),
+                fingerprint: "SHA256:bad".into(),
+            },
+        )));
+        // Must never be taken by the confirmation flow.
+        assert!(take_host_key_mismatch(&slot).is_none());
+        // The slot was consumed by the mismatch take; re-arm and check the
+        // error mapping path instead.
+        *slot.lock().unwrap() = Some(HostKeyRejection::Revoked {
+            host: "h".into(),
+            port: 22,
+            algorithm: "ssh-ed25519".into(),
+            fingerprint: "SHA256:bad".into(),
+        });
+        let msg = take_host_key_conflict(&slot).expect("revoked maps to a Fatal Msg");
+        assert!(matches!(msg, Msg::HostKeyRevoked { .. }));
+    }
+
+    #[test]
+    fn encrypted_key_errors_are_recognized() {
+        assert!(is_encrypted_key_error(&russh_keys::Error::KeyIsEncrypted));
+        assert!(is_encrypted_key_error(&russh_keys::Error::SshKey(
+            ssh_key::Error::Encrypted
+        )));
+        assert!(!is_encrypted_key_error(&russh_keys::Error::CouldNotReadKey));
+        assert!(!is_encrypted_key_error(&russh_keys::Error::KeyIsCorrupt));
     }
 }
