@@ -393,7 +393,12 @@
   "tray": {
     "show": "Show main window",
     "lightweight": "Lightweight mode",
-    "quit": "Quit"
+    "quit": "Quit",
+    "healthFailed": "{{count}} failed",
+    "healthReconnecting": "{{count}} reconnecting",
+    "healthAllConnected": "{{count}} connected, all healthy",
+    "healthSeparator": ", ",
+    "tooltipSeparator": " · "
   },
   "settings": {
     "title": "Settings",

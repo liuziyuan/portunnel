@@ -1,6 +1,6 @@
 [package]
 name = "portunnel"
-version = "2.2.1"
+version = "2.2.2"
 description = "SSH Tunnel Manager"
 authors = ["you"]
 edition = "2021"
@@ -42,4 +42,6 @@ base64 = "0.22"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
+# Tray icon composition: decode and downscale the bundled logo (tray_status.rs).
+image = { version = "0.25", default-features = false, features = ["png"] }
 

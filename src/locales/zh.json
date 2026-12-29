@@ -393,7 +393,12 @@
   "tray": {
     "show": "显示主窗口",
     "lightweight": "轻量模式",
-    "quit": "退出"
+    "quit": "退出",
+    "healthFailed": "{{count}} 条失败",
+    "healthReconnecting": "{{count}} 条重连中",
+    "healthAllConnected": "{{count}} 条已连接，运行正常",
+    "healthSeparator": "、",
+    "tooltipSeparator": " · "
   },
   "settings": {
     "title": "设置",

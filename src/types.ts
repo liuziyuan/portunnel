@@ -247,6 +247,17 @@ export interface TunnelInfo {
   state: TunnelState;
 }
 
+/**
+ * Counts behind the current tray icon, emitted by the backend on
+ * `tunnel://health-changed` (Rust `tray_status::Counts`). The backend owns the
+ * rule that maps them to an icon; the frontend only words the tooltip.
+ */
+export interface TrayHealth {
+  failed: number;
+  reconnecting: number;
+  connected: number;
+}
+
 // ─── Jump-host test & authorized-keys panel ─────────────────────────────────
 // Field-identical with the Rust structs in src-tauri/src/model.rs (C4).
 

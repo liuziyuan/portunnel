@@ -21,6 +21,7 @@ src/                        前端（React + TS）
     labels.ts               标签规范化（与 Rust normalize_labels 等价）与稳定色相哈希
     filtering.ts            搜索/状态/标签筛选、排序、分组、健康条纯函数（两视图共用）
     forwards.ts             转发规则摘要（最多 2 条 +N）与端口/目标文案
+    trayHealth.ts            托盘悬停提示文案：把后端的健康计数翻成文字，`tallyTunnels` 只用于启动初值
     themePreview.ts         主题预览示意色（唯一允许颜色字面量的前端模块）
   styles/
     tokens.css              明暗两套语义 token + color-scheme（组件不得内联颜色）
@@ -66,6 +67,7 @@ src/                        前端（React + TS）
 src-tauri/src/               后端（Rust）
   lib.rs                     Tauri 入口：托盘、macOS 应用菜单、窗口事件（关闭→轻量模式/最小化隐藏）、command 注册
   lightweight.rs             窗口可见性与应用栏图标的唯一管理者（轻量模式状态机、托盘勾选项同步、全屏延迟隐藏）
+  tray_status.rs             托盘状态镜像：四态聚合、角标图标运行时合成与切换（见下方"托盘状态镜像"）
   commands.rs                 #[tauri::command] 入口，前端 invoke 的对应实现，薄封装、委托给 manager/tunnel
   manager.rs                  TunnelManager：隧道生命周期（start/stop/reconnect）、运行时 handle 表、状态表
   tunnel.rs                   核心：连接、两阶段认证、端口转发、断线重连的状态机（见下方"认证与连接状态机"）
@@ -154,10 +156,22 @@ cargo clippy --lib       # lint（manager.rs/parser.rs 有几条历史遗留的�
 - **不变式：窗口可见 ⇒ 不处于轻量模式。** 所有显示窗口的路径（托盘左键、菜单「显示主窗口」、Dock 图标 Reopen、密码请求）都必须退出轻量模式并恢复应用栏图标。
 - 关闭按钮 / ⌘W → `CloseRequested` 拦截（`api.prevent_close()`）后进入轻量模式：隐藏窗口、macOS Dock（Win/Linux 任务栏）图标消失，托盘保留，隧道继续运行。最小化 / ⌘M 只隐藏窗口、保留应用栏图标。
 - macOS 上必须使用自定义应用菜单（`build_app_menu`）：默认菜单的预定义 Quit 走 `terminate:`，会绕过所有退出钩子；自定义后 ⌘Q 只弹提示，⇧⌘Q 才退出。Edit / Window / Help 子菜单与固定 id 必须保留（复制粘贴、全屏依赖它们）。
-- 托盘「轻量模式」用普通菜单项 + 文字前缀「✓」表示状态（`lightweight::menu_label` / `sync_menu_item`），不用原生 `CheckMenuItem`——后者在 macOS 状态栏菜单里的勾选标记不可靠。处理器以 `lightweight::is_enabled()` 为准，切换后同步文字；重建托盘菜单后旧句柄失效，必须覆盖 managed 状态里的句柄。
+- 托盘「轻量模式」用普通菜单项 + 文字前缀「✓」表示状态（`lightweight::menu_label` / `sync_menu_item`），不用原生 `CheckMenuItem`——后者在 macOS 状态栏菜单里的勾选标记不可靠。轻量模式启用后该项同时置灰（`set_enabled`），仅作状态指示、不可点击，退出统一走「显示主窗口」或托盘左键。处理器以 `lightweight::is_enabled()` 为准，切换后同步文字与禁用态；重建托盘菜单后旧句柄失效，必须覆盖 managed 状态里的句柄（重建时 enabled 按当时状态初始化）。
 - macOS 全屏时进入轻量模式：`set_fullscreen(false)` 是异步派发的，必须延迟约 600ms 再隐藏（代际计数作废待执行的隐藏），否则会残留空桌面；退出时恢复原全屏状态。
 - 隐藏期间收到密码请求：前端在 `onPasswordRequired` 调 `leaveLightweightMode`，后端 `ensure_visible` 再兜底唤出（原本可见时不抢焦点），避免密码框困在隐藏窗口里等满 5 分钟。
 - 全局菜单事件只能注册一个分发器（`on_menu_event` 同时接收应用菜单与托盘菜单事件），不要新增第二个。
+
+## 托盘状态镜像（`tray_status.rs`）
+
+托盘图标是隧道健康的镜像，共四态，按优先级：有 `Failed` → 红角标；否则有 `Reconnecting` → 橙角标；否则有 `Connected` → 绿角标；其余 → 现有 logo 不带角标。只看当下状态，恢复或断开即复原，不要求用户看过（方案与取舍见 `docs/planning/托盘断线提示/`）。
+
+- **图标切换在后端完成**，不经过前端：`tunnel::emit_state` 是唯一的状态广播出口，它末尾调用 `tray_status::refresh`。所以窗口隐藏（轻量模式）或 webview 尚未挂载时同样生效；新增的状态变更路径只要走了 `emit_state` 就自动覆盖。
+- **状态表口径**：聚合读的是 `state_map` 全表。配置消失时必须把该 id 的状态置回 `Disconnected`（`TunnelManager::prune_states`，由 `remove_config` / `set_configs` 调用），否则删除一条红灯隧道后红角标永远不消失。`state_map` 是 `StdRwLock`、不可重入：`refresh` 的读锁只在一个独立块内，调用 `emit_state` 时不得持有该锁。
+- **图标在运行时合成**（`image` crate，只开 `png`）：从 512 的 `icons/icon.png` 在源尺度上盖角标，再预乘 alpha 缩到目标尺寸（macOS 36×36，其他 32×32）。四态走同一条管线，切换时 logo 不位移；缩放前预乘是为了避免浅色菜单栏上 logo 边缘出现暗边。角标几何与颜色是模块内常量，由单测锁定；合成失败回退到应用默认图标。
+- **前端只管文字**：`refresh` 在档位或计数变化时广播 `tunnel://health-changed`（三个计数），`src/lib/trayHealth.ts` 把它翻成悬停提示并调 `set_tray_tooltip`。`applyLanguage` 重建托盘时走同一个文案函数，语言切换不会丢计数。
+- `Connecting` / `PasswordRequired` 既不算异常也不算已连接：逐条连接时角标不闪烁，密码提示本身会唤出窗口。
+- 「全部断开」对红灯隧道也生效（`disconnect_tunnel` 把不在运行的 `Failed` 置回 `Disconnected`），单条红灯隧道仍没有断开入口。
+- 托盘只做原地更新（`set_icon` / `set_tooltip` / `set_menu`），不要销毁重建。
 
 ## 标签（labels）
 

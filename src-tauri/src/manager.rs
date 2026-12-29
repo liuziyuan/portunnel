@@ -85,6 +85,7 @@ impl TunnelManager {
 
     pub fn set_configs(&mut self, configs: Vec<TunnelConfig>) {
         self.configs = configs;
+        self.prune_states();
     }
 
     /// Live reference count for delete protection (never persisted).
@@ -295,7 +296,30 @@ impl TunnelManager {
     pub fn remove_config(&mut self, id: &str) -> bool {
         let before = self.configs.len();
         self.configs.retain(|c| c.id != id);
-        self.configs.len() < before
+        let removed = self.configs.len() < before;
+        if removed {
+            self.prune_states();
+        }
+        removed
+    }
+
+    /// Reset the live state of tunnels that no longer have a config. The
+    /// state map is otherwise write-only, so a deleted `Failed` tunnel would
+    /// keep its red entry (and the tray badge) forever. Entries are reset to
+    /// Disconnected instead of removed: `list_tunnels` treats a missing key
+    /// the same way, and nothing else has to learn about a vanished id.
+    fn prune_states(&self) {
+        let Ok(mut map) = self.state_map.write() else {
+            return;
+        };
+        let orphaned: Vec<String> = map
+            .keys()
+            .filter(|id| !self.configs.iter().any(|c| &c.id == *id))
+            .cloned()
+            .collect();
+        for id in orphaned {
+            map.insert(id, TunnelState::Disconnected);
+        }
     }
 
     pub fn configs(&self) -> &[TunnelConfig] {
@@ -420,6 +444,49 @@ mod tests {
 
     fn manager_with_hosts() -> TunnelManager {
         TunnelManager::new(Vec::new(), vec![host("h1", "Alpha"), host("h2", "Beta")])
+    }
+
+    fn tunnel_config(local_port: u16, remote_port: u16) -> TunnelConfig {
+        crate::parser::parse_ssh_command(
+            &format!("ssh -N -L {local_port}:localhost:{remote_port} u@h"),
+            None,
+        )
+        .expect("parses")
+    }
+
+    fn set_live_state(m: &TunnelManager, id: &str, state: TunnelState) {
+        tunnel::update_state(&m.state_map, id, state);
+    }
+
+    /// A deleted tunnel must not keep a live state: a leftover `Failed` would
+    /// hold the tray badge on forever (the state map is otherwise write-only).
+    #[test]
+    fn removing_a_config_resets_its_live_state() {
+        let config = tunnel_config(8080, 80);
+        let id = config.id.clone();
+        let mut m = TunnelManager::new(vec![config], Vec::new());
+        set_live_state(&m, &id, TunnelState::Failed(Msg::MainWindowMissing));
+
+        assert!(m.remove_config(&id));
+        assert_eq!(m.current_state(&id), TunnelState::Disconnected);
+
+        // Removing an id that is not there changes nothing.
+        assert!(!m.remove_config(&id));
+    }
+
+    #[test]
+    fn replacing_configs_resets_only_the_vanished_tunnels() {
+        let (kept, gone) = (tunnel_config(8080, 80), tunnel_config(8081, 81));
+        let (kept_id, gone_id) = (kept.id.clone(), gone.id.clone());
+        let mut m = TunnelManager::new(vec![kept, gone], Vec::new());
+        set_live_state(&m, &kept_id, TunnelState::Connected);
+        set_live_state(&m, &gone_id, TunnelState::Failed(Msg::MainWindowMissing));
+
+        let kept = m.configs().iter().find(|c| c.id == kept_id).cloned();
+        m.set_configs(kept.into_iter().collect());
+
+        assert_eq!(m.current_state(&kept_id), TunnelState::Connected);
+        assert_eq!(m.current_state(&gone_id), TunnelState::Disconnected);
     }
 
     /// A8 (B6.1/D3): a second concurrent registration for the same host is
