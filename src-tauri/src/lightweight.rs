@@ -6,12 +6,11 @@
 //! path that shows the window also leaves lightweight mode.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
 
-use tauri::menu::MenuItem;
 use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 
 use crate::model::Msg;
+use crate::tray_menu::{checkmark_label, TrayMenuItems};
 
 /// Whether the app is currently in lightweight mode.
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -26,31 +25,14 @@ static WAS_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "macos")]
 const FULLSCREEN_EXIT_DELAY_MS: u64 = 600;
 
-/// Tray "lightweight mode" item handle; replaced whenever the tray menu is
-/// rebuilt (the old handle goes stale).
-///
-/// The checkmark is part of the item text instead of a native
-/// `CheckMenuItem` state: the native mark did not render reliably in the
-/// macOS status menu, while a text prefix always shows. While lightweight
-/// mode is on, the item is also disabled — a state indicator only, so
-/// leaving lightweight mode goes through "show main window".
-#[derive(Default)]
-pub struct LightweightMenuItem(pub Mutex<Option<MenuItem<Wry>>>);
-
 pub fn is_enabled() -> bool {
     ENABLED.load(Ordering::SeqCst)
 }
 
 /// Tray label with a leading checkmark while lightweight mode is on.
-/// Strips an existing prefix first so repeated syncs stay idempotent.
 /// (The item's enabled state is synced separately in `sync_menu_item`.)
 pub fn menu_label(base: &str) -> String {
-    let base = base.strip_prefix("✓ ").unwrap_or(base);
-    if is_enabled() {
-        format!("✓ {base}")
-    } else {
-        base.to_string()
-    }
+    checkmark_label(base, is_enabled())
 }
 
 fn failed(e: impl std::fmt::Display) -> Msg {
@@ -259,8 +241,8 @@ pub fn toggle_window(app: &AppHandle) {
 /// try to lock this state (deadlock).
 pub fn sync_menu_item(app: &AppHandle) {
     let item = {
-        let state = app.state::<LightweightMenuItem>();
-        let slot = match state.0.lock() {
+        let state = app.state::<TrayMenuItems>();
+        let slot = match state.lightweight.lock() {
             Ok(slot) => slot.clone(),
             Err(_) => None,
         };

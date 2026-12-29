@@ -276,6 +276,7 @@
     "jumpHostSyncFailed": "同步引用隧道失败：{{detail}}",
     "versionFailed": "读取应用版本号失败",
     "dataDirFailed": "读取数据目录失败",
+    "logDirFailed": "读取日志目录失败",
     "quitHint": "为防止误触，退出请使用 {{shortcut}} 或托盘菜单的「退出」。",
     "jumpTestVerified": "跳板机「{{alias}}」连接测试通过",
     "jumpTestFailed": "跳板机「{{alias}}」连接测试失败：{{reason}}",
@@ -406,7 +407,10 @@
     "healthSeparator": "、",
     "tooltipSeparator": " · ",
     "connectAll": "全部连接",
-    "disconnectAll": "全部断开"
+    "disconnectAll": "全部断开",
+    "failed": "{{count}} 条隧道失败",
+    "quitWithTunnels": "退出（将断开 {{count}} 条隧道）",
+    "autostart": "登录时启动"
   },
   "settings": {
     "title": "设置",
@@ -598,10 +602,13 @@
     "authorizedKeysWriteFailed": "写回远端 authorized_keys 失败（原文件未改动）：{{detail}}",
     "jumpReplaceNoPrivateKey": "「{{name}}」没有配对的本地私钥，无法试登录；未追加新钥匙、旧钥匙保持不变",
     "jumpReplaceLoginFailed": "新钥匙试登录失败，旧钥匙保持不变（新钥匙已保留在远端）：{{detail}}",
+    "jumpReplaceKeyUnlockFailed": "新钥匙试登录失败，无法解锁私钥 {{path}}，旧钥匙保持不变（新钥匙已保留在远端）",
+    "jumpReplaceKeyRejected": "新钥匙试登录失败：服务器拒绝了新密钥，旧钥匙保持不变（新钥匙已保留在远端）",
     "trayMissing": "未找到系统托盘",
     "trayUpdateFailed": "更新托盘失败：{{detail}}",
     "mainWindowMissing": "未找到主窗口",
     "lightweightFailed": "切换轻量模式失败：{{detail}}",
+    "autostartFailed": "设置登录时启动失败：{{detail}}",
     "setTitleFailed": "设置窗口标题失败：{{detail}}",
     "configCorruptRecovered": "配置文件损坏，已从上一版备份恢复：{{path}}",
     "configCorruptPreserved": "配置文件损坏且无法从备份恢复，损坏文件已保留为 {{preservedAs}}（原路径 {{path}}），应用以空配置启动",
@@ -612,6 +619,8 @@
     "hostKeyRecorded": "首次连接 {{host}}:{{port}}，已记录主机指纹（{{algorithm}} {{fingerprint}}）",
     "hostKeyMismatch": "{{host}}:{{port}} 的主机密钥与已记录的不一致（服务器提供 {{algorithm}} {{actualFingerprint}}），连接已阻止",
     "hostKeyRevoked": "{{host}}:{{port}} 的主机密钥已被吊销（服务器提供 {{algorithm}} {{fingerprint}}），连接已阻止",
+    "hostKeyTrustFailed": "无法保存信任的主机密钥 {{host}}:{{port}}：{{detail}}",
+    "hostKeyStoreCorruptPreserved": "主机密钥记录已损坏且无法从备份恢复，原有主机密钥记录已丢失，主机将重新按首次连接处理（损坏文件已保留为 {{preservedAs}}，原路径 {{path}}）；请核对服务器指纹后再信任",
     "noPendingHostKey": "没有等待确认的主机密钥请求"
   },
   "hostKey": {

@@ -26,6 +26,9 @@ export interface UseUpdaterResult {
   checking: boolean;
   /** Whether App should render the update bar. */
   barVisible: boolean;
+  /** Version for the tray "update available" item: only while available and
+   * not postponed (hidden during downloading/installing). */
+  trayVersion: string | null;
   /** Manual check: returns the found version (null = up to date). Failures are
    * reported via a warn banner and then rethrown so the settings page can
    * avoid showing an "up to date" result for an error. */
@@ -167,6 +170,10 @@ export function useUpdater(notify: Notify): UseUpdaterResult {
     progress,
     checking,
     barVisible: update !== null && !postponed,
+    trayVersion:
+      update !== null && !postponed && phase === "available"
+        ? update.version
+        : null,
     checkNow,
     install,
     postpone,

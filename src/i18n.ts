@@ -3,7 +3,7 @@ import { initReactI18next } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import zh from "./locales/zh.json";
 import en from "./locales/en.json";
-import { currentTrayHealth, buildTrayTooltip } from "./lib/trayHealth";
+import { syncTrayMenu } from "./lib/trayMenu";
 import type { LocalizedMessage } from "./types";
 
 export const LANG_STORAGE_KEY = "portunnel.language";
@@ -110,19 +110,9 @@ export async function applyLanguage(choice: LangChoice): Promise<void> {
     // ignore: session-only choice
   }
   await i18next.changeLanguage(choice === "auto" ? resolveLanguage() : choice);
-  // Carries the tunnel-health counts along, so a language switch does not
-  // drop them from the tooltip until the next state change.
-  const tooltip = buildTrayTooltip(i18next.t, currentTrayHealth());
   // The title bar stays blank (the in-app header carries the brand).
   await invoke("set_window_title", { title: "" });
-  await invoke("rebuild_tray", {
-    labels: {
-      show: i18next.t("tray.show"),
-      connectAll: i18next.t("tray.connectAll"),
-      disconnectAll: i18next.t("tray.disconnectAll"),
-      lightweight: i18next.t("tray.lightweight"),
-      quit: i18next.t("tray.quit"),
-      tooltip,
-    },
-  });
+  // Carries the tunnel-health counts and current update state along, so a
+  // language switch re-words the whole menu and tooltip without dropping them.
+  await syncTrayMenu();
 }

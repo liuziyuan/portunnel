@@ -32,3 +32,31 @@ export function removeJumpTestPrompts<T extends PromptOrigin>(
 ): T[] {
   return queue.filter((q) => !(q.source === "jumpTest" && q.hostId === hostId));
 }
+
+/**
+ * Drop every key-replace verification prompt belonging to `hostId`. The
+ * replace command has settled (succeeded, failed or timed out), so any prompt
+ * it left behind is stale. Jump-test and tunnel prompts are never matched
+ * here, even for the same host.
+ */
+export function removeReplacePrompts<T extends PromptOrigin>(
+  queue: readonly T[],
+  hostId: string,
+): T[] {
+  return queue.filter((q) => !(q.source === "replace" && q.hostId === hostId));
+}
+
+/**
+ * Drop every tunnel-origin prompt of `tunnelId` once that tunnel's state has
+ * left "Connecting" (D6): the backend is no longer waiting for those answers
+ * (answered, timed out, or aborted by disconnect/reconnect). Jump-test and
+ * key-replace prompts share the queue but are never matched here.
+ */
+export function removeTunnelPrompts<T extends { id: string; source?: string }>(
+  queue: readonly T[],
+  tunnelId: string,
+): T[] {
+  return queue.filter(
+    (q) => !(q.id === tunnelId && (q.source === undefined || q.source === "tunnel")),
+  );
+}

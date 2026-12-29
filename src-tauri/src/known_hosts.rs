@@ -28,6 +28,7 @@ use russh_keys::PublicKeyBase64;
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 
+use crate::model::Msg;
 use crate::store;
 
 const APP_KNOWN_HOSTS_FILE: &str = "known_hosts.json";
@@ -114,10 +115,12 @@ fn ssh_known_hosts_path() -> Option<PathBuf> {
 /// unreadable file must never silently become "no records" (which would
 /// re-TOFU every host): the raw bytes are preserved aside and the valid
 /// `<name>.bak` copy written by `store::write_atomic` is restored instead.
-fn load_app_entries_from(path: &Path) -> Vec<KnownHostEntry> {
+/// When no valid backup exists, the returned warning tells the caller to
+/// surface the loss to the user.
+fn load_app_entries_from_with_warning(path: &Path) -> (Vec<KnownHostEntry>, Option<Msg>) {
     let data = match std::fs::read_to_string(path) {
         Ok(data) => data,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), None),
         Err(e) => {
             tracing::warn!(
                 "Failed to read known_hosts store {}: {}; trying backup",
@@ -128,7 +131,7 @@ fn load_app_entries_from(path: &Path) -> Vec<KnownHostEntry> {
         }
     };
     match serde_json::from_str::<Vec<KnownHostEntry>>(&data) {
-        Ok(entries) => entries,
+        Ok(entries) => (entries, None),
         Err(e) => {
             tracing::warn!(
                 "Corrupt known_hosts store {}: {}; trying backup",
@@ -140,6 +143,11 @@ fn load_app_entries_from(path: &Path) -> Vec<KnownHostEntry> {
     }
 }
 
+#[cfg(test)]
+fn load_app_entries_from(path: &Path) -> Vec<KnownHostEntry> {
+    load_app_entries_from_with_warning(path).0
+}
+
 fn parse_app_entries(data: &str) -> Option<Vec<KnownHostEntry>> {
     serde_json::from_str::<Vec<KnownHostEntry>>(data).ok()
 }
@@ -147,22 +155,31 @@ fn parse_app_entries(data: &str) -> Option<Vec<KnownHostEntry>> {
 /// Corrupt/unreadable main store: preserve the raw file, then try the `.bak`
 /// copy. A valid backup is returned and written back to the main path (only
 /// once the corrupt original has been moved aside, so raw bytes are never
-/// lost). Callers must hold `APP_STORE_LOCK`.
-fn recover_app_entries_from_backup(path: &Path) -> Vec<KnownHostEntry> {
+/// lost). When no valid backup exists, returns an empty list plus a warning
+/// so the caller can tell the user their recorded host keys were lost.
+/// Callers must hold `APP_STORE_LOCK`.
+fn recover_app_entries_from_backup(path: &Path) -> (Vec<KnownHostEntry>, Option<Msg>) {
     let preserved = store::preserve_corrupt_file(path);
     let bak = store::backup_path(path);
     let bak_data = std::fs::read_to_string(&bak).ok();
     let bak_entries = bak_data.as_deref().and_then(parse_app_entries);
     let Some(entries) = bak_entries else {
+        let preserved_as = preserved
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| path.display().to_string());
         tracing::warn!(
             "No valid known_hosts backup at {}; host-key records unavailable (raw file preserved as {})",
             bak.display(),
-            preserved
-                .as_ref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| path.display().to_string())
+            preserved_as
         );
-        return Vec::new();
+        return (
+            Vec::new(),
+            Some(Msg::HostKeyStoreCorruptPreserved {
+                path: path.display().to_string(),
+                preserved_as,
+            }),
+        );
     };
     if let (Some(_), Some(bak_data)) = (preserved, bak_data.as_deref()) {
         if let Err(e) = store::write_atomic(path, bak_data) {
@@ -173,7 +190,7 @@ fn recover_app_entries_from_backup(path: &Path) -> Vec<KnownHostEntry> {
             );
         }
     }
-    entries
+    (entries, None)
 }
 
 fn save_app_entries_to(path: &Path, entries: &[KnownHostEntry]) -> Result<()> {
@@ -186,7 +203,8 @@ fn save_app_entries_to(path: &Path, entries: &[KnownHostEntry]) -> Result<()> {
 /// One usable line of an OpenSSH known_hosts file.
 #[derive(Debug, Clone)]
 struct SshKnownHostLine {
-    /// Comma-separated host patterns (may include `|1|salt|hash` entries).
+    /// Comma-separated host patterns (may include `!` negations and
+    /// `|1|salt|hash` entries).
     patterns: Vec<String>,
     key: PublicKey,
 }
@@ -323,6 +341,26 @@ fn pattern_matches(pattern: &str, host: &str, port: u16) -> bool {
     pattern == token
 }
 
+/// Does a known_hosts host-pattern list match (host, port)?
+///
+/// Follows OpenSSH semantics: a negated pattern (`!pattern`) that matches
+/// excludes the whole line (even if another positive pattern also matches);
+/// otherwise any matching positive pattern includes the line. Negation is
+/// stripped before hashed/wildcard handling, so `!|1|salt|hash` works too.
+fn patterns_match(patterns: &[String], host: &str, port: u16) -> bool {
+    let mut matched = false;
+    for pattern in patterns {
+        if let Some(negated) = pattern.strip_prefix('!') {
+            if pattern_matches(negated, host, port) {
+                return false;
+            }
+        } else if pattern_matches(pattern, host, port) {
+            matched = true;
+        }
+    }
+    matched
+}
+
 /// (matched, has_record_for_this_host) across all parsed lines.
 fn ssh_lines_match(
     lines: &[SshKnownHostLine],
@@ -333,7 +371,7 @@ fn ssh_lines_match(
     let mut has_record = false;
     let mut matched = false;
     for line in lines {
-        if !line.patterns.iter().any(|p| pattern_matches(p, host, port)) {
+        if !patterns_match(&line.patterns, host, port) {
             continue;
         }
         has_record = true;
@@ -359,7 +397,7 @@ fn evaluate_with_revoked(
     let incoming_b64 = key.public_key_base64();
 
     if revoked.iter().any(|line| {
-        &line.key == key && line.patterns.iter().any(|p| pattern_matches(p, host, port))
+        &line.key == key && patterns_match(&line.patterns, host, port)
     }) {
         return HostKeyOutcome::Revoked {
             algorithm: alg,
@@ -401,7 +439,7 @@ fn evaluate_with_revoked(
         };
     }
     for line in ssh_lines {
-        if line.patterns.iter().any(|p| pattern_matches(p, host, port)) {
+        if patterns_match(&line.patterns, host, port) {
             let stored_fp = fingerprint(&line.key);
             if !expected.contains(&stored_fp) {
                 expected.push(stored_fp);
@@ -439,13 +477,13 @@ fn verify_or_record_at(
     host: &str,
     port: u16,
     key: &PublicKey,
-) -> HostKeyOutcome {
+) -> (HostKeyOutcome, Option<Msg>) {
     // Hold the process-wide lock across load -> decide -> write so concurrent
     // first contacts cannot overwrite each other's records.
     let _guard = lock_app_store();
     // Load (including corrupt-file recovery from `.bak`) and the TOFU write
     // below share this critical section.
-    let app_entries = load_app_entries_from(store_path);
+    let (app_entries, store_warning) = load_app_entries_from_with_warning(store_path);
     let outcome = evaluate_with_revoked(&app_entries, &ssh.lines, &ssh.revoked, host, port, key);
     if let HostKeyOutcome::Unknown { .. } = outcome {
         // TOFU: first contact. Record the key so later handshakes can detect
@@ -464,13 +502,19 @@ fn verify_or_record_at(
             tracing::warn!("Failed to record host key for {}:{}: {}", host, port, e);
         }
     }
-    outcome
+    (outcome, store_warning)
 }
 
 /// Verify (or first-trust) the server key for (host, port). On `Unknown` the
 /// key is recorded in the app store before returning. `Revoked` keys are
-/// never recorded.
-pub fn verify_or_record(host: &str, port: u16, key: &PublicKey) -> HostKeyOutcome {
+/// never recorded. The second tuple element carries a user-facing warning
+/// when the app store was corrupt and could not be recovered from backup
+/// (callers must surface it; throttled by the caller).
+pub fn verify_or_record(
+    host: &str,
+    port: u16,
+    key: &PublicKey,
+) -> (HostKeyOutcome, Option<Msg>) {
     let ssh = load_ssh_known_hosts();
     verify_or_record_at(&app_store_path(), &ssh, host, port, key)
 }
@@ -483,7 +527,9 @@ fn trust_new_key_at(
     key_base64: &str,
 ) -> Result<()> {
     let _guard = lock_app_store();
-    let mut entries = load_app_entries_from(path);
+    // The handshake that produced the conflict already surfaced any store
+    // loss warning; here the impossible-to-recover store simply starts fresh.
+    let mut entries = load_app_entries_from_with_warning(path).0;
     entries.retain(|e| !(e.host == host && e.port == port));
     entries.push(KnownHostEntry {
         host: host.to_string(),
@@ -700,7 +746,7 @@ mod tests {
 
         // Even with a matching app-store record, a revoked key is rejected.
         save_app_entries_to(&path, &[entry("revoked.example.com", 22, &k)]).unwrap();
-        let outcome = verify_or_record_at(&path, &parsed, "revoked.example.com", 22, &k);
+        let (outcome, warning) = verify_or_record_at(&path, &parsed, "revoked.example.com", 22, &k);
         assert_eq!(
             outcome,
             HostKeyOutcome::Revoked {
@@ -708,14 +754,15 @@ mod tests {
                 fingerprint: fingerprint(&k),
             }
         );
+        assert!(warning.is_none());
         // And it never enters the store: on an unknown host the store stays absent.
         let fresh = dir.join("fresh.json");
-        let outcome = verify_or_record_at(&fresh, &parsed, "revoked.example.com", 22, &k);
+        let (outcome, _warning) = verify_or_record_at(&fresh, &parsed, "revoked.example.com", 22, &k);
         assert!(matches!(outcome, HostKeyOutcome::Revoked { .. }));
         assert!(!fresh.exists(), "revoked keys must not be recorded");
 
         // Host pattern does not match: unaffected (first contact).
-        let outcome = verify_or_record_at(&fresh, &parsed, "other.example.com", 22, &k);
+        let (outcome, _warning) = verify_or_record_at(&fresh, &parsed, "other.example.com", 22, &k);
         assert!(matches!(outcome, HostKeyOutcome::Unknown { .. }));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -799,7 +846,9 @@ mod tests {
             }));
         }
         for h in handles {
-            assert!(matches!(h.join().unwrap(), HostKeyOutcome::Unknown { .. }));
+            let (outcome, warning) = h.join().unwrap();
+            assert!(matches!(outcome, HostKeyOutcome::Unknown { .. }));
+            assert!(warning.is_none());
         }
         let loaded = load_app_entries_from(&path);
         assert_eq!(loaded.len(), n, "every concurrent first contact must survive");
@@ -841,7 +890,8 @@ mod tests {
             .any(|e| e.file_name().to_string_lossy().contains(".corrupt-"));
         assert!(preserved, "corrupt original must be preserved");
 
-        // Both files corrupt: no panic, raw original preserved, empty result.
+        // Both files corrupt: no panic, raw original preserved, empty result
+        // plus a user-facing warning (never a silent empty list).
         let dir2 = std::env::temp_dir().join(format!(
             "portunnel-known-hosts-recover-both-test-{}-{}",
             std::process::id(),
@@ -852,7 +902,23 @@ mod tests {
         let path2 = dir2.join(APP_KNOWN_HOSTS_FILE);
         std::fs::write(&path2, "garbage main").unwrap();
         std::fs::write(store::backup_path(&path2), "garbage bak").unwrap();
-        assert!(load_app_entries_from(&path2).is_empty());
+        let (entries, warning) = load_app_entries_from_with_warning(&path2);
+        assert!(entries.is_empty());
+        match warning {
+            Some(Msg::HostKeyStoreCorruptPreserved {
+                path: p,
+                preserved_as,
+            }) => {
+                assert_eq!(p, path2.display().to_string());
+                let preserved = std::path::Path::new(&preserved_as);
+                assert!(preserved.exists(), "preserved file must exist");
+                assert_eq!(
+                    std::fs::read_to_string(preserved).unwrap(),
+                    "garbage main"
+                );
+            }
+            other => panic!("expected a lost-store warning, got {other:?}"),
+        }
         let preserved2 = std::fs::read_dir(&dir2)
             .unwrap()
             .filter_map(|e| e.ok())
@@ -864,6 +930,146 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&dir2);
+    }
+
+    #[test]
+    fn recoverable_or_missing_store_reports_no_warning() {
+        let dir = std::env::temp_dir().join(format!(
+            "portunnel-known-hosts-warning-test-{}-{}",
+            std::process::id(),
+            now_unix()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(APP_KNOWN_HOSTS_FILE);
+        let (k, _kp) = test_key(19);
+        let entries = vec![entry("h.example.com", 22, &k)];
+
+        // Missing file (first run): empty, no warning.
+        let (loaded, warning) = load_app_entries_from_with_warning(&path);
+        assert!(loaded.is_empty());
+        assert!(warning.is_none());
+
+        // Valid file: entries returned, no warning.
+        save_app_entries_to(&path, &entries).unwrap();
+        let (loaded, warning) = load_app_entries_from_with_warning(&path);
+        assert_eq!(loaded, entries);
+        assert!(warning.is_none());
+
+        // Corrupt file with valid backup: recovery succeeds silently.
+        std::fs::write(&path, "{not json").unwrap();
+        std::fs::write(
+            store::backup_path(&path),
+            serde_json::to_string(&entries).unwrap(),
+        )
+        .unwrap();
+        let (loaded, warning) = load_app_entries_from_with_warning(&path);
+        assert_eq!(loaded, entries);
+        assert!(warning.is_none());
+
+        // Unrecoverable corruption during verify_or_record: the returned
+        // warning is propagated while the handshake falls back to TOFU.
+        let path2 = dir.join("unrecoverable.json");
+        std::fs::write(&path2, "garbage").unwrap();
+        let ssh = ParsedSshKnownHosts::default();
+        let (outcome, warning) = verify_or_record_at(&path2, &ssh, "h.example.com", 22, &k);
+        assert!(matches!(outcome, HostKeyOutcome::Unknown { .. }));
+        assert!(matches!(
+            warning,
+            Some(Msg::HostKeyStoreCorruptPreserved { .. })
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn negated_patterns_follow_openssh_semantics() {
+        let (k, _kp) = test_key(16);
+        let (other, _kp2) = test_key(17);
+        let content = format!(
+            "!bad.example.com,*.example.com {alg} {b64}\n\
+             *.other.test,!skip.other.test {alg} {b64}\n",
+            alg = algorithm_name(&k),
+            b64 = k.public_key_base64(),
+        );
+        let lines = parse_ssh_known_hosts(&content);
+
+        // Negated match excludes the whole line even though *.example.com
+        // would otherwise match: treated as no record for this host.
+        let (m, h) = ssh_lines_match(&lines, "bad.example.com", 22, &k);
+        assert!(!m && !h);
+        assert!(matches!(
+            evaluate(&[], &lines, "bad.example.com", 22, &k),
+            HostKeyOutcome::Unknown { .. }
+        ));
+        assert!(matches!(
+            evaluate(&[], &lines, "bad.example.com", 22, &other),
+            HostKeyOutcome::Unknown { .. }
+        ));
+        // Sibling hosts under the wildcard still match.
+        let (m, h) = ssh_lines_match(&lines, "good.example.com", 22, &k);
+        assert!(m && h);
+        // Negation order in the pattern list does not matter.
+        let (m, h) = ssh_lines_match(&lines, "skip.other.test", 22, &k);
+        assert!(!m && !h);
+        let (m, h) = ssh_lines_match(&lines, "stay.other.test", 22, &k);
+        assert!(m && h);
+    }
+
+    #[test]
+    fn negated_patterns_apply_to_revoked_and_hashed_hosts() {
+        use base64::Engine;
+        let engine = base64::engine::general_purpose::STANDARD;
+        let (k, _kp) = test_key(18);
+        let alg = algorithm_name(&k);
+        let b64 = k.public_key_base64();
+
+        // @revoked also honors `!` exclusions.
+        let revoked = format!(
+            "@revoked !ok.example.com,*.example.com {alg} {b64}\n"
+        );
+        let parsed = parse_ssh_known_hosts_full(&revoked);
+        assert!(matches!(
+            evaluate_with_revoked(
+                &[],
+                &parsed.lines,
+                &parsed.revoked,
+                "other.example.com",
+                22,
+                &k
+            ),
+            HostKeyOutcome::Revoked { .. }
+        ));
+        assert!(matches!(
+            evaluate_with_revoked(
+                &[],
+                &parsed.lines,
+                &parsed.revoked,
+                "ok.example.com",
+                22,
+                &k
+            ),
+            HostKeyOutcome::Unknown { .. }
+        ));
+
+        // Negation is stripped before hashed-host handling.
+        let salt = b"0123456789abcdef";
+        let mut mac = Hmac::<Sha1>::new_from_slice(salt).unwrap();
+        mac.update(b"bad.example.com");
+        let hash = mac.finalize().into_bytes();
+        let hashed = format!("|1|{}|{}", engine.encode(salt), engine.encode(hash));
+
+        let negated_hashed = format!("!{hashed},*.example.com {alg} {b64}\n");
+        let lines = parse_ssh_known_hosts(&negated_hashed);
+        let (m, h) = ssh_lines_match(&lines, "bad.example.com", 22, &k);
+        assert!(!m && !h, "negated hashed pattern excludes the line");
+        let (m, h) = ssh_lines_match(&lines, "good.example.com", 22, &k);
+        assert!(m && h);
+
+        // A plain positive hashed entry still matches.
+        let plain_hashed = format!("{hashed} {alg} {b64}\n");
+        let lines = parse_ssh_known_hosts(&plain_hashed);
+        let (m, h) = ssh_lines_match(&lines, "bad.example.com", 22, &k);
+        assert!(m && h);
     }
 
     #[test]

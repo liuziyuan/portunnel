@@ -75,12 +75,22 @@ pub struct Counts {
     pub failed: u32,
     pub reconnecting: u32,
     pub connected: u32,
+    pub connecting: u32,
+}
+
+impl Counts {
+    /// Any tunnel that is not `Disconnected` — the condition for enabling the
+    /// tray's "Disconnect all" item (red lights included).
+    pub fn has_active(&self) -> bool {
+        self.failed + self.reconnecting + self.connected + self.connecting > 0
+    }
 }
 
 /// Fold live tunnel states into the tray level and its counts. `Connecting`
-/// and `PasswordRequired` count towards neither: a tunnel still connecting
-/// must not make the badge flicker, and a password prompt already brings the
-/// window back by itself.
+/// and `PasswordRequired` count only towards `connecting` (used by the
+/// "Disconnect all" enable rule and the quit-item count), never towards the
+/// badge: a tunnel still connecting must not make the badge flicker, and a
+/// password prompt already brings the window back by itself.
 pub fn tally<'a, I>(states: I) -> (TrayLevel, Counts)
 where
     I: IntoIterator<Item = &'a TunnelState>,
@@ -91,7 +101,8 @@ where
             TunnelState::Failed(_) => counts.failed += 1,
             TunnelState::Reconnecting => counts.reconnecting += 1,
             TunnelState::Connected => counts.connected += 1,
-            _ => {}
+            TunnelState::Connecting | TunnelState::PasswordRequired => counts.connecting += 1,
+            TunnelState::Disconnected => {}
         }
     }
     let level = if counts.failed > 0 {
@@ -147,6 +158,10 @@ pub fn refresh(app: &tauri::AppHandle) {
     if *last == Some((level, counts)) {
         return;
     }
+    // "Disconnect all" is enabled whenever any tunnel is not Disconnected.
+    // Synced here (not by the frontend) so it also holds while the window is
+    // hidden; the menu may not exist yet during setup.
+    sync_disconnect_all_item(app, counts.has_active());
     // The tray is built with the Idle icon, so the first refresh only has
     // work to do when the app already starts with tunnels up.
     let icon_changed = match *last {
@@ -177,6 +192,40 @@ pub fn refresh(app: &tauri::AppHandle) {
     *last = Some((level, counts));
     drop(last);
     let _ = app.emit(HEALTH_CHANGED_EVENT, counts);
+}
+
+/// Initial "Disconnect all" enable state for building/rebuilding the menu:
+/// whether any tunnel in the live state map is not `Disconnected`.
+pub fn any_active(app: &tauri::AppHandle) -> bool {
+    let Some(status) = app.try_state::<TrayStatus>() else {
+        return false;
+    };
+    let Ok(map) = status.state_map.read() else {
+        return false;
+    };
+    tally(map.values()).1.has_active()
+}
+
+/// Update the "Disconnect all" item's enabled state in place. Clone the handle
+/// and release the lock before `set_enabled` (see `tray_menu.rs`).
+fn sync_disconnect_all_item(app: &tauri::AppHandle, enabled: bool) {
+    let item = {
+        let Some(state) = app.try_state::<crate::tray_menu::TrayMenuItems>() else {
+            return;
+        };
+        let handle = match state.disconnect_all.lock() {
+            Ok(slot) => slot.clone(),
+            Err(_) => None,
+        };
+        handle
+    };
+    if let Some(item) = item {
+        if item.is_enabled().map(|cur| cur != enabled).unwrap_or(true) {
+            if let Err(e) = item.set_enabled(enabled) {
+                tracing::warn!("tray: failed to sync disconnect-all item state: {}", e);
+            }
+        }
+    }
 }
 
 /// The plain logo at native tray resolution, for building the tray. `None`
@@ -345,6 +394,7 @@ mod tests {
             failed: 0,
             reconnecting: 0,
             connected: 1,
+            connecting: 0,
         });
 
         let (level, counts) = tally([&TunnelState::Reconnecting, &TunnelState::Connected]);
@@ -362,14 +412,28 @@ mod tests {
     }
 
     #[test]
-    fn tally_ignores_states_that_are_neither_up_nor_down() {
+    fn tally_counts_connecting_without_moving_the_level() {
         let (level, counts) = tally([
             &TunnelState::Connecting,
             &TunnelState::PasswordRequired,
             &TunnelState::Disconnected,
         ]);
         assert_eq!(level, TrayLevel::Idle);
-        assert_eq!(counts, Counts::default());
+        assert_eq!(counts, Counts {
+            failed: 0,
+            reconnecting: 0,
+            connected: 0,
+            connecting: 2,
+        });
+    }
+
+    #[test]
+    fn has_active_covers_every_non_disconnected_state() {
+        assert!(!Counts::default().has_active());
+        assert!(Counts { connecting: 1, ..Default::default() }.has_active());
+        assert!(Counts { failed: 1, ..Default::default() }.has_active());
+        assert!(Counts { reconnecting: 1, ..Default::default() }.has_active());
+        assert!(Counts { connected: 1, ..Default::default() }.has_active());
     }
 
     #[test]

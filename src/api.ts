@@ -323,7 +323,7 @@ export interface PassphraseRequiredPayload {
   path: string;
   /** Prompt origin: "tunnel" (also when absent), "jumpTest", or "replace". */
   source?: "tunnel" | "jumpTest" | "replace";
-  /** Jump-host library id; present only when source === "jumpTest". */
+  /** Jump-host library id; present when source is "jumpTest" or "replace". */
   hostId?: string;
 }
 
@@ -358,6 +358,7 @@ export interface HostKeyRequiredPayload {
   expectedFingerprints: string[];
   /** Prompt origin: "tunnel" (also when absent), "jumpTest", or "replace". */
   source?: "tunnel" | "jumpTest" | "replace";
+  /** Jump-host library id; present when source is "jumpTest" or "replace". */
   hostId?: string;
 }
 
@@ -396,6 +397,10 @@ export const onTrayHealthChanged = (
   cb: (health: TrayHealth) => void
 ): Promise<UnlistenFn> =>
   listen<TrayHealth>("tunnel://health-changed", (e) => cb(e.payload));
+
+/** Tray "failed" item was clicked: the backend already showed the window. */
+export const onTrayViewFailed = (cb: () => void): Promise<UnlistenFn> =>
+  listen<null>("tray://view-failed", () => cb());
 
 /** Replace the tray tooltip only; the menu is left alone. */
 export const setTrayTooltip = (text: string): Promise<void> =>

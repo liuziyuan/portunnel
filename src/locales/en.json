@@ -276,6 +276,7 @@
     "jumpHostSyncFailed": "Failed to sync linked tunnels: {{detail}}",
     "versionFailed": "Failed to read the app version",
     "dataDirFailed": "Failed to read the data directory",
+    "logDirFailed": "Failed to read the log directory",
     "quitHint": "To avoid accidental quits, use {{shortcut}} or the tray menu's \"Quit\" to exit.",
     "jumpTestVerified": "Connection test passed for \"{{alias}}\"",
     "jumpTestFailed": "Connection test failed for \"{{alias}}\": {{reason}}",
@@ -406,7 +407,10 @@
     "healthSeparator": ", ",
     "tooltipSeparator": " · ",
     "connectAll": "Connect all",
-    "disconnectAll": "Disconnect all"
+    "disconnectAll": "Disconnect all",
+    "failed": "{{count}} failed tunnels",
+    "quitWithTunnels": "Quit (disconnects {{count}} tunnels)",
+    "autostart": "Launch at login"
   },
   "settings": {
     "title": "Settings",
@@ -598,10 +602,13 @@
     "authorizedKeysWriteFailed": "Failed to write the remote authorized_keys (original file untouched): {{detail}}",
     "jumpReplaceNoPrivateKey": "\"{{name}}\" has no paired local private key, so the login retry cannot succeed; nothing was appended and the old key is untouched",
     "jumpReplaceLoginFailed": "Login verification with the new key failed; the old key is untouched (the new key stays on the remote): {{detail}}",
+    "jumpReplaceKeyUnlockFailed": "Login verification with the new key failed: the private key {{path}} could not be unlocked; the old key is untouched (the new key stays on the remote)",
+    "jumpReplaceKeyRejected": "Login verification with the new key failed: the server rejected the new key; the old key is untouched (the new key stays on the remote)",
     "trayMissing": "System tray not found",
     "trayUpdateFailed": "Failed to update the tray: {{detail}}",
     "mainWindowMissing": "Main window not found",
     "lightweightFailed": "Failed to switch lightweight mode: {{detail}}",
+    "autostartFailed": "Failed to update launch at login: {{detail}}",
     "setTitleFailed": "Failed to set the window title: {{detail}}",
     "configCorruptRecovered": "A config file was corrupt and has been restored from the last backup: {{path}}",
     "configCorruptPreserved": "A config file is corrupt and no valid backup exists. The corrupt file was kept as {{preservedAs}} (original path {{path}}); starting with an empty config",
@@ -612,6 +619,8 @@
     "hostKeyRecorded": "First connection to {{host}}:{{port}} — host key recorded ({{algorithm}} {{fingerprint}})",
     "hostKeyMismatch": "The host key for {{host}}:{{port}} does not match the recorded one (server offered {{algorithm}} {{actualFingerprint}}); connection blocked",
     "hostKeyRevoked": "The host key for {{host}}:{{port}} is revoked (server offered {{algorithm}} {{fingerprint}}); connection blocked",
+    "hostKeyTrustFailed": "Failed to save the trusted host key for {{host}}:{{port}}: {{detail}}",
+    "hostKeyStoreCorruptPreserved": "The host-key store is corrupt and no valid backup exists, so recorded host keys were lost and hosts are treated as first connections again (corrupt file kept as {{preservedAs}}, original path {{path}}); verify server fingerprints before trusting",
     "noPendingHostKey": "No pending host-key confirmation"
   },
   "hostKey": {

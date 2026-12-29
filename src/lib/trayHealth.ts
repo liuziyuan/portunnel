@@ -19,14 +19,18 @@ export const currentTrayHealth = (): TrayHealth | null => current;
 /**
  * Frontend mirror of the backend `tally`, for the startup value only (the
  * webview may mount after the first broadcasts). Same states, same priority.
- * Connecting and PasswordRequired count towards neither side.
+ * Connecting and PasswordRequired count only towards `connecting` (never
+ * towards the tooltip or the badge).
  */
 export function tallyTunnels(tunnels: TunnelInfo[]): TrayHealth {
-  const health: TrayHealth = { failed: 0, reconnecting: 0, connected: 0 };
+  const health: TrayHealth = { failed: 0, reconnecting: 0, connected: 0, connecting: 0 };
   for (const { state } of tunnels) {
     if (state.type === "Failed") health.failed += 1;
     else if (state.type === "Reconnecting") health.reconnecting += 1;
     else if (state.type === "Connected") health.connected += 1;
+    else if (state.type === "Connecting" || state.type === "PasswordRequired") {
+      health.connecting += 1;
+    }
   }
   return health;
 }

@@ -715,6 +715,13 @@ pub enum Msg {
         algorithm: String,
         fingerprint: String,
     },
+    /// The user chose to trust the changed host key, but recording it in
+    /// known_hosts failed; connection blocked with no silent retry.
+    HostKeyTrustFailed { host: String, port: u16, detail: String },
+    /// The app known_hosts store was corrupt and no valid backup existed, so
+    /// recorded host keys were lost and hosts fall back to first-contact TOFU
+    /// (the corrupt file is kept at `preserved_as`).
+    HostKeyStoreCorruptPreserved { path: String, preserved_as: String },
 
     // ── Parser errors (parser.rs) ──
     ParseTokenizeFailed { detail: String },
@@ -787,6 +794,12 @@ pub enum Msg {
     /// The appended new key failed its login verification; the old key is
     /// untouched and the new key stays on the remote (B10.1).
     JumpReplaceLoginFailed { detail: String },
+    /// The new private key could not be unlocked, so the login retry never
+    /// ran; old key untouched and the new key stays on the remote.
+    JumpReplaceKeyUnlockFailed { path: String },
+    /// The server rejected the appended new key on its login verification;
+    /// old key untouched and the new key stays on the remote.
+    JumpReplaceKeyRejected,
 
     // ── Startup migration warnings (store.rs, pulled via get_startup_warning) ──
     MigrationFailed { legacy_dir: String, detail: String },
@@ -823,6 +836,8 @@ pub enum Msg {
     MainWindowMissing,
     /// Lightweight-mode transitions (hide / show / app-bar icon) failed.
     LightweightFailed { detail: String },
+    /// Toggling launch-at-login failed (autostart registration write).
+    AutostartFailed { detail: String },
     SetTitleFailed { detail: String },
 }
 

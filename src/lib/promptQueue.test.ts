@@ -3,6 +3,8 @@ import {
   enqueuePrompt,
   removeJumpTestPrompts,
   removePromptById,
+  removeReplacePrompts,
+  removeTunnelPrompts,
 } from "./promptQueue";
 
 interface Prompt {
@@ -78,5 +80,70 @@ describe("removeJumpTestPrompts", () => {
   it("leaves the queue empty when only the cancelled host was queued", () => {
     const q: Prompt[] = [prompt("p1", { source: "jumpTest", hostId: "h1" })];
     expect(removeJumpTestPrompts(q, "h1")).toEqual([]);
+  });
+});
+
+describe("removeReplacePrompts", () => {
+  it("drops only the matching host's replace prompts, leaving other origins and hosts alone", () => {
+    const q: Prompt[] = [
+      prompt("p1", { source: "replace", hostId: "h1" }),
+      prompt("p2", { source: "jumpTest", hostId: "h1" }),
+      prompt("p3", { source: "tunnel" }),
+      prompt("p4", { source: "replace", hostId: "h2" }),
+      prompt("p5", { source: "replace", hostId: "h1" }),
+    ];
+    expect(removeReplacePrompts(q, "h1").map((p) => p.id)).toEqual([
+      "p2",
+      "p3",
+      "p4",
+    ]);
+  });
+
+  it("does not match a replace prompt without a hostId", () => {
+    const q: Prompt[] = [prompt("p1", { source: "replace" })];
+    expect(removeReplacePrompts(q, "h1").map((p) => p.id)).toEqual(["p1"]);
+  });
+
+  it("does not match a tunnel prompt that happens to carry the same hostId", () => {
+    const q: Prompt[] = [prompt("p1", { source: "tunnel", hostId: "h1" })];
+    expect(removeReplacePrompts(q, "h1").map((p) => p.id)).toEqual(["p1"]);
+  });
+
+  it("removing the head lets the next prompt become the head", () => {
+    const q: Prompt[] = [
+      prompt("p1", { source: "replace", hostId: "h1" }),
+      prompt("p2", { source: "tunnel" }),
+    ];
+    expect(removeReplacePrompts(q, "h1")[0]?.id).toBe("p2");
+  });
+});
+
+describe("removeTunnelPrompts", () => {
+  it("drops the tunnel's prompts from all three kinds, leaving other tunnels and origins alone", () => {
+    const q: Prompt[] = [
+      prompt("t1", { source: "tunnel" }),
+      prompt("t2", { source: "tunnel" }),
+      prompt("t1"), // absent source = tunnel origin
+      prompt("t1", { source: "jumpTest", hostId: "t1" }),
+      prompt("t1", { source: "replace" }),
+    ];
+    expect(removeTunnelPrompts(q, "t1").map((p) => [p.id, p.source])).toEqual([
+      ["t2", "tunnel"],
+      ["t1", "jumpTest"],
+      ["t1", "replace"],
+    ]);
+  });
+
+  it("is a no-op when the tunnel has no queued prompts", () => {
+    const q: Prompt[] = [prompt("t2", { source: "tunnel" })];
+    expect(removeTunnelPrompts(q, "t1")).toEqual(q);
+  });
+
+  it("removing the head lets the next prompt become the head", () => {
+    const q: Prompt[] = [
+      prompt("t1", { source: "tunnel" }),
+      prompt("t2", { source: "tunnel" }),
+    ];
+    expect(removeTunnelPrompts(q, "t1")[0]?.id).toBe("t2");
   });
 });

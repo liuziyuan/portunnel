@@ -30,6 +30,8 @@ interface Props {
   host: JumpHost;
   notify: Notify;
   onClose: () => void;
+  /** Called once a key-replace verification command has settled. */
+  onReplaceSettled: (hostId: string) => void;
 }
 
 type Phase =
@@ -49,7 +51,12 @@ type Confirming = null | "delete" | "replace";
  * (B9.6). Unmount cleanup ALWAYS closes the panel session (JD2: the backend
  * also cancels a still-running test for this host).
  */
-export default function JumpKeysPanel({ host, notify, onClose }: Props) {
+export default function JumpKeysPanel({
+  host,
+  notify,
+  onClose,
+  onReplaceSettled,
+}: Props) {
   const { t } = useTranslation();
   const [phase, setPhase] = useState<Phase>({ kind: "authenticating" });
   const [entries, setEntries] = useState<AuthorizedKeyEntry[]>([]);
@@ -293,6 +300,9 @@ export default function JumpKeysPanel({ host, notify, onClose }: Props) {
     } catch (e) {
       notify("warn", renderMsg(toMessage(e)));
     } finally {
+      // The verification command has settled (success, failure or timeout);
+      // drop any passphrase / host-key prompt it left queued for this host.
+      onReplaceSettled(host.id);
       setBusy(false);
     }
   };

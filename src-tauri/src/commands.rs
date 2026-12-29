@@ -1127,15 +1127,20 @@ pub async fn delete_saved_password(
 
 /// Labels for the tray menu and tooltip, supplied by the frontend in the
 /// user's language (D3: the backend never knows about languages). Menu item
-/// ids stay "show"/"connect_all"/"disconnect_all"/"lightweight"/"quit" — the
-/// event dispatch matches on ids.
+/// ids stay fixed regardless of language — the event dispatch matches on ids:
+/// "show" / "failed" / "connect_all" / "disconnect_all" / "autostart" /
+/// "lightweight" / "update" / "quit". `failed` and `update` are present only
+/// when the corresponding conditional item should appear.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrayLabels {
     pub show: String,
+    pub failed: Option<String>,
     pub connect_all: String,
     pub disconnect_all: String,
+    pub autostart: String,
     pub lightweight: String,
+    pub update: Option<String>,
     pub quit: String,
     pub tooltip: String,
 }

@@ -75,6 +75,12 @@ pub(crate) struct ForwardedConn {
     pub channel: russh::Channel<russh::client::Msg>,
 }
 
+/// At most one lost-known_hosts warning per process: the corrupt file is
+/// moved aside on first read, but a failed preserve could otherwise repeat the
+/// warning on every connection.
+static HOST_KEY_STORE_WARNED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 pub(crate) struct SshClientHandler {
     disconnect_tx: Option<oneshot::Sender<()>>,
     /// Present only on connections of the FINAL hop when the tunnel has
@@ -115,7 +121,17 @@ impl russh::client::Handler for SshClientHandler {
         use crate::known_hosts::{verify_or_record, HostKeyOutcome};
         use russh_keys::PublicKeyBase64;
 
-        match verify_or_record(&self.host, self.port, server_public_key) {
+        let (outcome, store_warning) =
+            verify_or_record(&self.host, self.port, server_public_key);
+        if let Some(msg) = store_warning {
+            // Losing the app store must be visible: without it every host
+            // silently falls back to first-contact TOFU. Emit a persistent
+            // warning once per process so repeated connections do not spam.
+            if !HOST_KEY_STORE_WARNED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                emit_notice(&self.app, &self.notice_id, "warn", &msg);
+            }
+        }
+        match outcome {
             HostKeyOutcome::Match => Ok(true),
             HostKeyOutcome::Unknown { algorithm, fingerprint } => {
                 // First contact: recorded in the app store (TOFU). Surface the
@@ -1321,8 +1337,9 @@ async fn connect_jump_host(
         })?
         .map_err(|e| {
             // A rejected host key must never be misclassified as a retriable
-            // network failure (that would auto-reconnect in a loop).
-            if let Some(msg) = take_host_key_conflict(conflict_slot) {
+            // network failure (that would auto-reconnect in a loop). Peek so a
+            // Conflict stays in the slot for the confirmation flow.
+            if let Some(msg) = host_key_conflict_msg(conflict_slot) {
                 return ConnectError::Fatal(msg);
             }
             ConnectError::Retriable(Msg::JumpConnectFailed {
@@ -1387,8 +1404,10 @@ async fn open_hop_confirmed(
             let Some(conflict) = take_host_key_mismatch(&slot) else {
                 return Err(err);
             };
-            if !confirm_host_key_change(&conflict, session_id, host_key_senders, app, ctx).await {
-                return Err(host_key_mismatch_error(&conflict));
+            match confirm_host_key_change(&conflict, session_id, host_key_senders, app, ctx).await {
+                Ok(true) => {}
+                Ok(false) => return Err(host_key_mismatch_error(&conflict)),
+                Err(msg) => return Err(ConnectError::Fatal(msg)),
             }
             let retry_slot: HostKeyConflictSlot = Arc::new(StdMutex::new(None));
             open_hop_connection(prev, hop, ssh_config, forward_tx, &retry_slot, app, notice_id).await
@@ -1439,7 +1458,7 @@ async fn open_hop_session(
         russh::client::connect_stream(ssh_config, stream, handler)
             .await
             .map_err(|e| {
-                if let Some(msg) = take_host_key_conflict(&conflict_for_err) {
+                if let Some(msg) = host_key_conflict_msg(&conflict_for_err) {
                     return ConnectError::Fatal(msg);
                 }
                 ConnectError::Retriable(Msg::HopConnectFailed {
@@ -1498,15 +1517,35 @@ fn hop_auth_failure_msg(index: usize, total: usize, user: &str, host: &str) -> M
 /// Try public-key auth with one loaded key.
 ///
 /// True when loading a private key failed only because it is encrypted and
-/// needs a passphrase (OpenSSH format / legacy PEM -> KeyIsEncrypted, PKCS#8
-/// -> ssh_key::Error::Encrypted). Other errors (corrupt / unsupported) are
-/// not passphrase-fixable.
+/// needs a passphrase (OpenSSH format / legacy PEM -> KeyIsEncrypted, or
+/// ssh_key::Error::Encrypted). Other errors (corrupt / unsupported) are not
+/// passphrase-fixable; encrypted PKCS#8 is handled via `key_load_needs_passphrase`.
 fn is_encrypted_key_error(e: &russh_keys::Error) -> bool {
     match e {
         russh_keys::Error::KeyIsEncrypted => true,
         russh_keys::Error::SshKey(inner) => matches!(inner, ssh_key::Error::Encrypted),
         _ => false,
     }
+}
+
+/// True when the file is an encrypted PKCS#8 PEM
+/// (`-----BEGIN ENCRYPTED PRIVATE KEY-----`). russh-keys reports an opaque DER
+/// error (`TagUnexpected`) for these when loaded without a passphrase instead
+/// of `KeyIsEncrypted`, so the PEM header is the reliable signal that a
+/// passphrase prompt is required.
+fn is_encrypted_pkcs8_key_file(path: &std::path::Path) -> bool {
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    content
+        .lines()
+        .any(|line| line.trim() == "-----BEGIN ENCRYPTED PRIVATE KEY-----")
+}
+
+/// True when a key failed to load solely because it needs a passphrase;
+/// covers OpenSSH / legacy PEM errors and encrypted PKCS#8 PEM files.
+fn key_load_needs_passphrase(path: &std::path::Path, e: &russh_keys::Error) -> bool {
+    is_encrypted_key_error(e) || is_encrypted_pkcs8_key_file(path)
 }
 
 /// Turn a host-key conflict into its structured Fatal error message.
@@ -1542,13 +1581,12 @@ fn host_key_mismatch_error(c: &HostKeyConflict) -> ConnectError {
     ConnectError::Fatal(host_key_mismatch_msg(c))
 }
 
-/// Take the rejection captured during a failed handshake, if any. The slot is
-/// per-attempt, so there is no cross-talk between concurrent connections.
-fn take_host_key_conflict(slot: &HostKeyConflictSlot) -> Option<Msg> {
-    slot.lock()
-        .unwrap()
-        .take()
-        .map(|r| host_key_rejection_msg(&r))
+/// Map the rejection captured during a failed handshake to its structured
+/// Fatal Msg without consuming the slot. A Conflict must stay in place so the
+/// confirmation flow can still take it via `take_host_key_mismatch`; a Revoked
+/// entry is terminal and never reaches the confirmation prompt.
+fn host_key_conflict_msg(slot: &HostKeyConflictSlot) -> Option<Msg> {
+    slot.lock().unwrap().as_ref().map(host_key_rejection_msg)
 }
 
 /// Take the captured conflict for the confirmation flow only. Revoked keys
@@ -1607,37 +1645,44 @@ async fn request_host_key_decision(
 }
 
 /// Show the host-key mismatch prompt; on "trust" record the new key so the
-/// explicit retry in the caller matches. Returns false on reject/cancel/timeout.
+/// explicit retry in the caller matches. `Ok(true)` means the new key was
+/// recorded; `Ok(false)` covers reject/cancel/timeout; `Err` reports a failed
+/// trust write so the caller can surface it instead of retrying blindly.
 async fn confirm_host_key_change(
     conflict: &HostKeyConflict,
     session_id: &str,
     host_key_senders: &HostKeySenders,
     app: &tauri::AppHandle,
     ctx: PwCtx<'_>,
-) -> bool {
+) -> Result<bool, Msg> {
     let Some(trust) =
         request_host_key_decision(conflict, session_id, host_key_senders, app, ctx).await
     else {
-        return false;
+        return Ok(false);
     };
-    if trust {
-        if let Err(e) = crate::known_hosts::trust_new_key(
-            &conflict.host,
-            conflict.port,
-            &conflict.algorithm,
-            &conflict.key_base64,
-        ) {
-            tracing::warn!(
-                "Failed to record trusted host key for {}:{}: {}",
-                conflict.host,
-                conflict.port,
-                e
-            );
-        }
-        true
-    } else {
-        false
+    if !trust {
+        return Ok(false);
     }
+    crate::known_hosts::trust_new_key(
+        &conflict.host,
+        conflict.port,
+        &conflict.algorithm,
+        &conflict.key_base64,
+    )
+    .map_err(|e| {
+        tracing::warn!(
+            "Failed to record trusted host key for {}:{}: {}",
+            conflict.host,
+            conflict.port,
+            e
+        );
+        Msg::HostKeyTrustFailed {
+            host: conflict.host.clone(),
+            port: conflict.port,
+            detail: e.to_string(),
+        }
+    })?;
+    Ok(true)
 }
 
 /// Ask the user for a private-key passphrase. Mirrors the password prompt
@@ -1705,7 +1750,7 @@ async fn load_private_key_interactive(
     let p = std::path::Path::new(key_path);
     match russh_keys::load_secret_key(p, None) {
         Ok(kp) => return Some(kp),
-        Err(e) if is_encrypted_key_error(&e) => {
+        Err(e) if key_load_needs_passphrase(p, &e) => {
             tracing::debug!("Private key {} is encrypted; passphrase required", key_path);
         }
         Err(e) => {
@@ -2129,7 +2174,7 @@ async fn open_target_session(
     russh::client::connect_stream(ssh_config, stream, handler)
         .await
         .map_err(|e| {
-            if let Some(msg) = take_host_key_conflict(conflict_slot) {
+            if let Some(msg) = host_key_conflict_msg(conflict_slot) {
                 return ConnectError::Fatal(msg);
             }
             ConnectError::Retriable(Msg::TargetConnectFailed {
@@ -2162,8 +2207,10 @@ async fn open_target_confirmed(
             let Some(conflict) = take_host_key_mismatch(&slot) else {
                 return Err(err);
             };
-            if !confirm_host_key_change(&conflict, session_id, host_key_senders, app, ctx).await {
-                return Err(host_key_mismatch_error(&conflict));
+            match confirm_host_key_change(&conflict, session_id, host_key_senders, app, ctx).await {
+                Ok(true) => {}
+                Ok(false) => return Err(host_key_mismatch_error(&conflict)),
+                Err(msg) => return Err(ConnectError::Fatal(msg)),
             }
             let retry_slot: HostKeyConflictSlot = Arc::new(StdMutex::new(None));
             open_target_session(jump, host, port, &retry_slot, app, notice_id).await
@@ -2190,8 +2237,10 @@ async fn connect_jump_confirmed(
             let Some(conflict) = take_host_key_mismatch(&slot) else {
                 return Err(err);
             };
-            if !confirm_host_key_change(&conflict, session_id, host_key_senders, app, ctx).await {
-                return Err(host_key_mismatch_error(&conflict));
+            match confirm_host_key_change(&conflict, session_id, host_key_senders, app, ctx).await {
+                Ok(true) => {}
+                Ok(false) => return Err(host_key_mismatch_error(&conflict)),
+                Err(msg) => return Err(ConnectError::Fatal(msg)),
             }
             let retry_slot: HostKeyConflictSlot = Arc::new(StdMutex::new(None));
             connect_jump_host(ssh_config, hop, None, &retry_slot, app, notice_id).await
@@ -2776,8 +2825,8 @@ pub(crate) async fn verify_private_key_login(
             .map_err(|e| Msg::JumpReplaceLoginFailed {
                 detail: e.to_string(),
             }),
-        None => Err(Msg::JumpReplaceLoginFailed {
-            detail: format!("cannot unlock private key {private_key_path}"),
+        None => Err(Msg::JumpReplaceKeyUnlockFailed {
+            path: private_key_path.to_string(),
         }),
     };
     let _ = session
@@ -2985,9 +3034,7 @@ where
         Ok(false) => AuthorizedKeyReplaceResult {
             replaced: false,
             new_key_added: true,
-            warning: Some(Msg::JumpReplaceLoginFailed {
-                detail: "server rejected the new key".to_string(),
-            }),
+            warning: Some(Msg::JumpReplaceKeyRejected),
         },
         Err(e) => AuthorizedKeyReplaceResult {
             replaced: false,
@@ -3504,7 +3551,7 @@ mod tests {
         assert!(result.new_key_added);
         assert!(matches!(
             result.warning,
-            Some(Msg::JumpReplaceLoginFailed { .. })
+            Some(Msg::JumpReplaceKeyRejected)
         ));
         assert_eq!(
             order.lock().unwrap().as_slice(),
@@ -3650,8 +3697,54 @@ mod tests {
             algorithm: "ssh-ed25519".into(),
             fingerprint: "SHA256:bad".into(),
         });
-        let msg = take_host_key_conflict(&slot).expect("revoked maps to a Fatal Msg");
+        let msg = host_key_conflict_msg(&slot).expect("revoked maps to a Fatal Msg");
         assert!(matches!(msg, Msg::HostKeyRevoked { .. }));
+    }
+
+    #[test]
+    fn conflict_stays_in_slot_for_confirmation_after_error_mapping() {
+        let slot: HostKeyConflictSlot = Arc::new(StdMutex::new(Some(
+            HostKeyRejection::Conflict(HostKeyConflict {
+                host: "h".into(),
+                port: 22,
+                algorithm: "ssh-ed25519".into(),
+                fingerprint: "SHA256:new".into(),
+                key_base64: "AAAA".into(),
+                expected: vec!["SHA256:old".into()],
+            }),
+        )));
+        // Error mapping reports a Fatal HostKeyMismatch without consuming the
+        // slot...
+        let msg = host_key_conflict_msg(&slot).expect("conflict maps to a Fatal Msg");
+        assert!(matches!(msg, Msg::HostKeyMismatch { .. }));
+        // ...so the confirmation flow can still take the conflict and prompt.
+        let conflict = take_host_key_mismatch(&slot).expect("conflict must remain for the prompt");
+        assert_eq!(conflict.fingerprint, "SHA256:new");
+        assert!(take_host_key_mismatch(&slot).is_none());
+    }
+
+    #[test]
+    fn encrypted_pkcs8_key_is_recognized_and_unlocks_with_passphrase() {
+        let kp = russh_keys::key::KeyPair::generate_ed25519().expect("generate ed25519 key");
+        let mut pem = Vec::new();
+        russh_keys::encode_pkcs8_pem_encrypted(&kp, b"secret", 10, &mut pem)
+            .expect("encode encrypted pkcs8");
+        let path = std::env::temp_dir().join(format!(
+            "portunnel-enc-pkcs8-{}.key",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&path, &pem).expect("write temp key");
+
+        let err = russh_keys::load_secret_key(&path, None)
+            .expect_err("encrypted pkcs8 key must not load without a passphrase");
+        // russh-keys returns an opaque DER error rather than KeyIsEncrypted;
+        // the PEM header must still route the key into the passphrase flow.
+        assert!(!is_encrypted_key_error(&err));
+        assert!(is_encrypted_pkcs8_key_file(&path));
+        assert!(key_load_needs_passphrase(&path, &err));
+        assert!(russh_keys::load_secret_key(&path, Some("secret")).is_ok());
+
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

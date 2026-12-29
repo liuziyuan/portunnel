@@ -79,7 +79,10 @@ export default function SettingsPage({
       .then((dir) => {
         if (alive) setLogDir(dir);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!alive) return;
+        notify("warn", i18n.t("banner.logDirFailed"));
+      });
     return () => {
       alive = false;
     };

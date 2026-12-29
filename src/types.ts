@@ -172,6 +172,14 @@ export type Msg =
       code: "hostKeyRevoked";
       params: { host: string; port: number; algorithm: string; fingerprint: string };
     }
+  | {
+      code: "hostKeyTrustFailed";
+      params: { host: string; port: number; detail: string };
+    }
+  | {
+      code: "hostKeyStoreCorruptPreserved";
+      params: { path: string; preservedAs: string };
+    }
   | { code: "parseTokenizeFailed"; params: { detail: string } }
   | { code: "parseFlagNeedsArg"; params: { flag: string } }
   | { code: "parseInvalidPort"; params: { value: string } }
@@ -241,10 +249,13 @@ export type Msg =
   | { code: "authorizedKeysWriteFailed"; params: { detail: string } }
   | { code: "jumpReplaceNoPrivateKey"; params: { name: string } }
   | { code: "jumpReplaceLoginFailed"; params: { detail: string } }
+  | { code: "jumpReplaceKeyUnlockFailed"; params: { path: string } }
+  | { code: "jumpReplaceKeyRejected" }
   | { code: "trayMissing" }
   | { code: "trayUpdateFailed"; params: { detail: string } }
   | { code: "mainWindowMissing" }
   | { code: "lightweightFailed"; params: { detail: string } }
+  | { code: "autostartFailed"; params: { detail: string } }
   | { code: "setTitleFailed"; params: { detail: string } };
 
 /**
@@ -280,6 +291,7 @@ export interface TrayHealth {
   failed: number;
   reconnecting: number;
   connected: number;
+  connecting: number;
 }
 
 // ─── Jump-host test & authorized-keys panel ─────────────────────────────────

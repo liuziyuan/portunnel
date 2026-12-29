@@ -7,7 +7,7 @@ import {
   exportTunnels, importTunnels, pickExportPath, pickImportPath,
   getGroupOrder, setGroupOrder as setGroupOrderAPI,
   getCollapsedGroups, setCollapsedGroups as setCollapsedGroupsAPI,
-  getStartupWarning, listJumpHosts, onTrayHealthChanged, setTrayTooltip,
+  getStartupWarning, listJumpHosts, onTrayHealthChanged, onTrayViewFailed,
   startJumpTest, cancelJumpTest, onJumpTestResult, clearJumpPassword,
   enterLightweightMode, leaveLightweightMode, minimizeToTray, quitApp,
 } from "./api";
@@ -28,9 +28,8 @@ import i18n, {
   type LangChoice,
 } from "./i18n";
 import { testAdviceKey } from "./lib/authorizedKeys";
-import {
-  buildTrayTooltip, currentTrayHealth, setTrayHealth, tallyTunnels,
-} from "./lib/trayHealth";
+import { setTrayHealth, tallyTunnels } from "./lib/trayHealth";
+import { setTrayUpdateVersion, syncTrayMenu } from "./lib/trayMenu";
 import { useUpdater } from "./updater";
 import {
   formatShortcut, matchShortcut, shortcutsFor,
@@ -84,6 +83,8 @@ import {
   enqueuePrompt,
   removeJumpTestPrompts,
   removePromptById,
+  removeReplacePrompts,
+  removeTunnelPrompts,
 } from "./lib/promptQueue";
 import { buildSshCommand } from "./lib/sshCommand";
 import { canExport } from "./lib/exportImport";
@@ -205,21 +206,29 @@ export default function App() {
   // failed), and never on reconnect churn.
   const prevStateRef = useRef<Map<string, string>>(new Map());
 
-  // The backend switches the tray icon by itself; the tooltip text is ours,
-  // so every time the counts move the tooltip is re-worded in one place.
-  const syncTrayTooltip = useCallback(() =>
-    setTrayTooltip(buildTrayTooltip(i18n.t, currentTrayHealth())).catch((e) =>
-      notify("warn", renderMsg(toMessage(e)))
-    ), [notify]);
+  // The backend switches the tray icon by itself; the menu/tooltip words are
+  // ours, so every trigger re-syncs one deduplicated description (lib/trayMenu).
+  const syncTray = useCallback(
+    () =>
+      syncTrayMenu().catch((e) => notify("warn", renderMsg(toMessage(e)))),
+    [notify],
+  );
+
+  // Update item state: only while a new version is available and not
+  // postponed (hidden during downloading/installing).
+  useEffect(() => {
+    setTrayUpdateVersion(updater.trayVersion);
+    syncTray();
+  }, [updater.trayVersion, syncTray]);
 
   const reload = useCallback(async () => {
     try {
       const list = await listTunnels();
       setTunnels(list);
-      // Startup value for the tooltip: the webview may mount after the first
-      // health broadcasts. Same rule as the backend, see lib/trayHealth.ts.
+      // Startup value for the tray description: the webview may mount after
+      // the first health broadcasts. Same rule as the backend, trayHealth.ts.
       setTrayHealth(tallyTunnels(list));
-      syncTrayTooltip();
+      syncTray();
     } catch (e) {
       notify("error", i18n.t("banner.loadTunnelsFailed", { detail: renderMsg(toMessage(e)) }));
     }
@@ -238,7 +247,7 @@ export default function App() {
     } catch (e) {
       notify("error", i18n.t("banner.loadJumpHostsFailed", { detail: renderMsg(toMessage(e)) }));
     }
-  }, [notify, syncTrayTooltip]);
+  }, [notify, syncTray]);
 
   useEffect(() => {
     reload();
@@ -249,16 +258,25 @@ export default function App() {
       .catch(() => {});
 
     // Re-apply the persisted language choice once at mount: idempotent for
-    // i18next, but it also rebuilds the tray menu and window title from the
-    // backend's zh fallback into the user's actual language (A2/R4). The
-    // follow-up re-words the tooltip in case the startup counts arrived while
-    // the rebuild was in flight (rebuild_tray carries the tooltip too).
-    applyLanguage(savedLanguageChoice())
-      .then(syncTrayTooltip)
-      .catch((e) => notify("warn", renderMsg(toMessage(e))));
+    // i18next, and it rebuilds the tray menu/tooltip and window title from the
+    // backend's zh fallback into the user's actual language (A2/R4). The sync
+    // itself is serialized and deduplicated, so any health/update change that
+    // lands while it is in flight is applied afterwards.
+    applyLanguage(savedLanguageChoice()).catch((e) =>
+      notify("warn", renderMsg(toMessage(e)))
+    );
 
     const unState = onStateChanged(({ id, state }) => {
       setTunnels((prev) => prev.map((t) => t.config.id === id ? { ...t, state } : t));
+
+      // D6: leaving "Connecting" means the backend is no longer waiting on any
+      // prompt of this attempt (answered, timed out or aborted). Drop this
+      // tunnel's queued prompts; jump-test and key-replace prompts are skipped.
+      if (state.type !== "Connecting") {
+        setPasswordQueue((prev) => removeTunnelPrompts(prev, id));
+        setPassphraseQueue((prev) => removeTunnelPrompts(prev, id));
+        setHostKeyQueue((prev) => removeTunnelPrompts(prev, id));
+      }
 
       const prevType = prevStateRef.current.get(id);
       prevStateRef.current.set(id, state.type);
@@ -306,7 +324,17 @@ export default function App() {
     // Counts behind the tray icon; the icon itself is switched on the backend.
     const unTray = onTrayHealthChanged((health) => {
       setTrayHealth(health);
-      syncTrayTooltip();
+      syncTray();
+    });
+
+    // Tray "N failed tunnels" item: the backend already showed the window.
+    // Switch to the tunnel page with only the failed filter active; overlays
+    // and dialogs are deliberately left untouched (D2).
+    const unViewFailed = onTrayViewFailed(() => {
+      setPage("tunnels");
+      setQuery("");
+      setStateFilter("failed");
+      setSelectedLabels([]);
     });
 
     // Jump-test results (B3): four-state writes plus banners. verified →
@@ -336,6 +364,12 @@ export default function App() {
         code: "commandFailed" as const,
         params: { detail: outcome.kind },
       };
+      // The test has ended (failed, host-key rejected/mismatched, or timed
+      // out), so the backend is no longer waiting on any of its prompts. Drop
+      // them from all three queues instead of leaving stale modals on screen.
+      setPasswordQueue((prev) => removeJumpTestPrompts(prev, host_id));
+      setPassphraseQueue((prev) => removeJumpTestPrompts(prev, host_id));
+      setHostKeyQueue((prev) => removeJumpTestPrompts(prev, host_id));
       setJumpTestStates(
         (prev) => new Map(prev).set(host_id, {
           status: "failed",
@@ -356,9 +390,10 @@ export default function App() {
       unHk.then((fn) => fn());
       unNotice.then((fn) => fn());
       unTray.then((fn) => fn());
+      unViewFailed.then((fn) => fn());
       unJump.then((fn) => fn());
     };
-  }, [reload, notify, syncTrayTooltip]);
+  }, [reload, notify, syncTray]);
 
   const wrap = (fn: () => Promise<void>) => () =>
     fn().catch((e) => notify("error", renderMsg(toMessage(e))));
@@ -706,6 +741,14 @@ export default function App() {
     },
     [notify],
   );
+
+  // Clear key-replace verification prompts once replace_authorized_key has
+  // settled (success, failure or timeout): the backend wait slot is gone.
+  const clearReplacePrompts = useCallback((hostId: string) => {
+    setPasswordQueue((prev) => removeReplacePrompts(prev, hostId));
+    setPassphraseQueue((prev) => removeReplacePrompts(prev, hostId));
+    setHostKeyQueue((prev) => removeReplacePrompts(prev, hostId));
+  }, []);
 
   // "Manage keys" (B9.2): open the panel and start a panel-mode test on the
   // shared registry. The panel switches to ready when the verified event for
@@ -1135,6 +1178,7 @@ export default function App() {
           host={jumpKeysPanel}
           notify={notify}
           onClose={() => setJumpKeysPanel(null)}
+          onReplaceSettled={clearReplacePrompts}
         />
       )}
 
